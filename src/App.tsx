@@ -1,4 +1,4 @@
-import { For, Show, createSignal, onMount } from "solid-js";
+import { For, Show, createEffect, createSignal, onMount } from "solid-js";
 import { AuthModal } from "./components/AuthModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { TagBuilder } from "./components/TagBuilder";
@@ -16,6 +16,7 @@ import {
   loadFeed,
   loadMoreFeed,
   rankingMode,
+  rawArtworks,
   setRankingMode,
   toggleBookmark,
 } from "./stores/feed";
@@ -36,6 +37,17 @@ export function App() {
   onMount(async () => {
     await Promise.all([refreshAuthStatus(), loadPresets()]);
     if (authStatus().has_refresh_token) {
+      void loadFeed("recommended");
+    }
+  });
+
+  // Automatically load initial feed right after the user authenticates
+  createEffect(() => {
+    if (
+      authStatus().is_authenticated &&
+      rawArtworks().length === 0 &&
+      !feedLoading()
+    ) {
       void loadFeed("recommended");
     }
   });

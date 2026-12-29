@@ -35,17 +35,13 @@ export function AuthModal(props: AuthModalProps) {
     onCleanup(() => window.removeEventListener("keydown", onKeyDown));
   });
 
-  // Auto-display success when deep-link OAuth completes in the background
+  // Auto-close modal when authentication succeeds (deep-link, PKCE, or manual)
   createEffect(() => {
-    if (pkceStarted() && authStatus().is_authenticated) {
-      const s = authStatus();
-      setTestSuccess(
-        s.user_name
-          ? `Connected as ${s.user_name} (ID ${s.user_id})`
-          : "Connected via browser OAuth",
-      );
+    if (props.open && authStatus().is_authenticated) {
       setPkceStarted(false);
       setCodeOrUrl("");
+      setTestSuccess(null);
+      props.onClose();
     }
   });
 
