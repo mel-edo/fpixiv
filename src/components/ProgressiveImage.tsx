@@ -71,30 +71,6 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
       decodedHiResUrls.add(hiRes);
       setDisplaySrc(hiRes);
       setUpgraded(true);
-
-      // As soon as Large finishes decoding, warm Original in the background so 'O' is instant
-      if (props.targetTier === "large" && props.urls.original) {
-        const origUrl = buildPximgUrl(
-          props.illustId,
-          props.page,
-          "original",
-          props.urls.original,
-        );
-        if (origUrl !== hiRes && !decodedHiResUrls.has(origUrl)) {
-          const origLoader = new Image();
-          origLoader.src = origUrl;
-          origLoader.onload = () => {
-            if (typeof origLoader.decode === "function") {
-              origLoader
-                .decode()
-                .then(() => decodedHiResUrls.add(origUrl))
-                .catch(() => {});
-            } else {
-              decodedHiResUrls.add(origUrl);
-            }
-          };
-        }
-      }
     };
 
     if (loader.complete && loader.naturalWidth > 0) {

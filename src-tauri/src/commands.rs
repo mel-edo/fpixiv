@@ -347,3 +347,23 @@ pub async fn run_cache_eviction(state: State<'_, AppState>) -> Result<usize, Str
         .await
         .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub fn get_l2_max_bytes(state: State<'_, AppState>) -> u64 {
+    state.proxy.cache.l2.max_bytes()
+}
+
+#[tauri::command]
+pub async fn set_l2_max_bytes(
+    state: State<'_, AppState>,
+    max_bytes: u64,
+) -> Result<usize, String> {
+    state.proxy.cache.l2.set_max_bytes(max_bytes);
+    state
+        .proxy
+        .cache
+        .l2
+        .evict_if_needed()
+        .await
+        .map_err(|e| e.to_string())
+}

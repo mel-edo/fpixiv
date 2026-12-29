@@ -23,7 +23,18 @@ interface CachedFeed {
   nextOffset: string | null;
 }
 
+const MAX_CACHED_FEEDS = 5;
 const feedCache = new Map<string, CachedFeed>();
+
+function setCachedFeed(key: string, entry: CachedFeed) {
+  if (feedCache.has(key)) {
+    feedCache.delete(key);
+  } else if (feedCache.size >= MAX_CACHED_FEEDS) {
+    const oldest = feedCache.keys().next().value;
+    if (oldest !== undefined) feedCache.delete(oldest);
+  }
+  feedCache.set(key, entry);
+}
 
 const [feedMode, setFeedMode] = createSignal<FeedMode>("recommended");
 const [rankingMode, setRankingMode] = createSignal<RankingMode>("day");
@@ -186,7 +197,7 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
     const page = await fetchPage(null);
     setRawArtworks(page.items);
     setNextOffset(page.next_offset);
-    feedCache.set(key, { items: page.items, nextOffset: page.next_offset });
+    setCachedFeed(key, { items: page.items, nextOffset: page.next_offset });
 
     if (!initialImagesReady()) {
       const preload = Promise.all(
@@ -236,7 +247,7 @@ export async function loadMoreFeed() {
       const seen = new Set(prev.map((a) => a.id));
       const fresh = page.items.filter((a) => !seen.has(a.id));
       const merged = [...prev, ...fresh];
-      feedCache.set(cacheKeyFor(feedMode()), {
+      setCachedFeed(cacheKeyFor(feedMode()), {
         items: merged,
         nextOffset: page.next_offset,
       });

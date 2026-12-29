@@ -1,6 +1,7 @@
 use bytes::Bytes;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio_util::sync::CancellationToken;
@@ -16,7 +17,8 @@ pub const DEFAULT_L2_MAX_BYTES: u64 = 5 * 1024 * 1024 * 1024;
 pub struct L2Cache {
     db: Arc<Mutex<Connection>>,
     blobs_dir: PathBuf,
-    max_bytes: u64,
+    max_bytes: Arc<AtomicU64>,
+    dirty: Arc<AtomicBool>,
 }
 
 impl L2Cache {
@@ -47,8 +49,18 @@ impl L2Cache {
         Ok(Self {
             db: Arc::new(Mutex::new(conn)),
             blobs_dir,
-            max_bytes,
+            max_bytes: Arc::new(AtomicU64::new(max_bytes)),
+            dirty: Arc::new(AtomicBool::new(false)),
         })
+    }
+
+    pub fn set_max_bytes(&self, max_bytes: u64) {
+        self.max_bytes.store(max_bytes, Ordering::Relaxed);
+        self.dirty.store(true, Ordering::Relaxed);
+    }
+
+    pub fn max_bytes(&self) -> u64 {
+        self.max_bytes.load(Ordering::Relaxed)
     }
 
     /// Looks up an entry in SQLite, reads the blob from disk, and bumps `last_accessed_at`.
@@ -128,6 +140,7 @@ impl L2Cache {
             )?;
         }
 
+        self.dirty.store(true, Ordering::Relaxed);
         self.evict_if_needed().await?;
         Ok(())
     }
@@ -164,7 +177,8 @@ impl L2Cache {
                 |r| r.get(0),
             )?;
             let mut total_u64 = total.max(0) as u64;
-            if total_u64 <= self.max_bytes {
+            let limit = self.max_bytes.load(Ordering::Relaxed);
+            if total_u64 <= limit {
                 return Ok(0);
             }
 
@@ -182,7 +196,7 @@ impl L2Cache {
                 })?;
 
                 for row in rows {
-                    if total_u64 <= self.max_bytes {
+                    if total_u64 <= limit {
                         break;
                     }
                     let (k, path, sz) = row?;
@@ -221,6 +235,7 @@ impl L2Cache {
     }
 
     /// Spawns a background task that periodically enforces the L2 disk cache size limit.
+    /// Skips SQLite queries completely when no new writes have occurred.
     pub fn spawn_eviction_worker(&self, interval: Duration, cancel: CancellationToken) {
         let cache = self.clone();
         tauri::async_runtime::spawn(async move {
@@ -229,6 +244,9 @@ impl L2Cache {
                 tokio::select! {
                     _ = cancel.cancelled() => break,
                     _ = ticker.tick() => {
+                        if !cache.dirty.swap(false, Ordering::Relaxed) {
+                            continue;
+                        }
                         if let Err(e) = cache.evict_if_needed().await {
                             warn!("L2 background eviction error: {}", e);
                         }

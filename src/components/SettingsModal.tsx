@@ -25,18 +25,21 @@ function formatMiB(bytes: number): string {
 export function SettingsModal(props: SettingsModalProps) {
   const [stats, setStats] = createSignal<CacheStats | null>(null);
   const [concurrency, setConcurrency] = createSignal(4);
+  const [l2MaxGiB, setL2MaxGiB] = createSignal(5);
   const [statusMsg, setStatusMsg] = createSignal<string | null>(null);
   const [newBlacklistTag, setNewBlacklistTag] = createSignal("");
   const [showNerd, setShowNerd] = createSignal(false);
 
   const loadSettings = async () => {
     try {
-      const [cacheStats, conc] = await Promise.all([
+      const [cacheStats, conc, l2Bytes] = await Promise.all([
         invoke<CacheStats>("get_cache_stats"),
         invoke<number>("get_prefetch_concurrency"),
+        invoke<number>("get_l2_max_bytes"),
       ]);
       setStats(cacheStats);
       setConcurrency(conc);
+      setL2MaxGiB(Math.max(1, Math.round(l2Bytes / (1024 * 1024 * 1024))));
     } catch {
       // ignore
     }
@@ -60,6 +63,14 @@ export function SettingsModal(props: SettingsModalProps) {
   const handleConcurrencyChange = async (val: number) => {
     setConcurrency(val);
     await invoke("set_prefetch_concurrency", { concurrency: val });
+  };
+
+  const handleL2LimitChange = async (gib: number) => {
+    setL2MaxGiB(gib);
+    await invoke("set_l2_max_bytes", {
+      maxBytes: gib * 1024 * 1024 * 1024,
+    });
+    await loadSettings();
   };
 
   const handleEvictCache = async () => {
@@ -222,6 +233,32 @@ export function SettingsModal(props: SettingsModalProps) {
                   <p class="text-[11px] text-neutral-500">
                     Max parallel upstream downloads for P0–P3 prefetching (2–8).
                   </p>
+                </div>
+
+                <div class="space-y-1.5">
+                  <div class="flex items-center justify-between text-xs text-neutral-300">
+                    <span>Disk Cache Limit (L2)</span>
+                    <span class="font-mono text-sky-400">{l2MaxGiB()} GiB</span>
+                  </div>
+                  <div class="flex gap-2">
+                    <For each={[1, 2, 5]}>
+                      {(gib) => (
+                        <button
+                          type="button"
+                          onClick={() => void handleL2LimitChange(gib)}
+                          class="flex-1 rounded-lg border py-1 text-xs font-mono transition-colors"
+                          classList={{
+                            "border-sky-500/60 bg-sky-500/15 text-sky-300":
+                              l2MaxGiB() === gib,
+                            "border-neutral-700 text-neutral-400 hover:bg-neutral-800":
+                              l2MaxGiB() !== gib,
+                          }}
+                        >
+                          {gib} GiB
+                        </button>
+                      )}
+                    </For>
+                  </div>
                 </div>
 
                 <div class="rounded-lg border border-neutral-800 bg-neutral-950/70 p-3 space-y-2 text-xs">

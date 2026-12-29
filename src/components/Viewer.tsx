@@ -576,10 +576,7 @@ export function Viewer(props: ViewerProps) {
                         }}
                       >
                         <Show
-                          when={
-                            artwork().page_count <= 25 ||
-                            Math.abs(idx() - currentPage()) <= 4
-                          }
+                          when={Math.abs(idx() - currentPage()) <= 2}
                           fallback={
                             <div
                               class="h-full bg-neutral-900/40 rounded"

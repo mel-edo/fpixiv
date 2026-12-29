@@ -146,6 +146,8 @@ pub fn run() {
             commands::get_prefetch_concurrency,
             commands::prefetch_low_priority,
             commands::run_cache_eviction,
+            commands::get_l2_max_bytes,
+            commands::set_l2_max_bytes,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
