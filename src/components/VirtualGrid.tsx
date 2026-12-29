@@ -1,4 +1,257 @@
-// Virtualized masonry/justified feed — implemented in Phase 4
-export function VirtualGrid() {
-  return null;
+import {
+  For,
+  Show,
+  createMemo,
+  createSignal,
+  onCleanup,
+  onMount,
+} from "solid-js";
+import type { Artwork } from "../stores/types";
+import { buildPximgUrl } from "../utils/pximg";
+
+interface VirtualGridProps {
+  artworks: Artwork[];
+  onSelect: (artwork: Artwork) => void;
+  onToggleBookmark: (artwork: Artwork) => void;
+  onLoadMore: () => void;
+  loadingMore?: boolean;
+}
+
+interface PositionedCard {
+  artwork: Artwork;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+const GAP = 12;
+const PADDING = 16;
+const OVERSCAN_PX = 700;
+
+export function VirtualGrid(props: VirtualGridProps) {
+  let containerRef: HTMLDivElement | undefined;
+
+  const [containerWidth, setContainerWidth] = createSignal(1200);
+  const [viewportHeight, setViewportHeight] = createSignal(800);
+  const [scrollTop, setScrollTop] = createSignal(0);
+
+  let rafId: number | null = null;
+  let loadMoreTriggeredForCount = -1;
+
+  onMount(() => {
+    if (!containerRef) return;
+
+    const updateSize = () => {
+      if (!containerRef) return;
+      setContainerWidth(containerRef.clientWidth);
+      setViewportHeight(containerRef.clientHeight);
+    };
+
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(containerRef);
+
+    onCleanup(() => {
+      ro.disconnect();
+      if (rafId !== null) cancelAnimationFrame(rafId);
+    });
+  });
+
+  const layout = createMemo(() => {
+    const width = Math.max(320, containerWidth() - PADDING * 2);
+    const cols = Math.max(2, Math.floor((width + GAP) / (250 + GAP)));
+    const colWidth = Math.floor((width - GAP * (cols - 1)) / cols);
+    const colHeights = new Array<number>(cols).fill(PADDING);
+    const positioned: PositionedCard[] = [];
+
+    for (const artwork of props.artworks) {
+      let shortest = 0;
+      for (let i = 1; i < cols; i++) {
+        if (colHeights[i] < colHeights[shortest]) {
+          shortest = i;
+        }
+      }
+
+      const ratio =
+        artwork.width > 0 ? artwork.height / artwork.width : 1.33;
+      // Clamp extreme aspect ratios in the grid while preserving exact container reservation
+      const clampedRatio = Math.min(2.6, Math.max(0.4, ratio));
+      const cardHeight = Math.round(colWidth * clampedRatio);
+      const x = PADDING + shortest * (colWidth + GAP);
+      const y = colHeights[shortest];
+
+      positioned.push({
+        artwork,
+        x,
+        y,
+        width: colWidth,
+        height: cardHeight,
+      });
+
+      colHeights[shortest] = y + cardHeight + GAP;
+    }
+
+    const totalHeight = Math.max(...colHeights, 0) + PADDING;
+    return { positioned, totalHeight };
+  });
+
+  const visibleCards = createMemo(() => {
+    const top = scrollTop() - OVERSCAN_PX;
+    const bottom = scrollTop() + viewportHeight() + OVERSCAN_PX;
+    return layout().positioned.filter(
+      (item) => item.y + item.height >= top && item.y <= bottom,
+    );
+  });
+
+  const handleScroll = () => {
+    if (!containerRef || rafId !== null) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = null;
+      if (!containerRef) return;
+      const st = containerRef.scrollTop;
+      setScrollTop(st);
+
+      const total = layout().totalHeight;
+      const vh = containerRef.clientHeight;
+      if (
+        total > 0 &&
+        st + vh >= total * 0.75 &&
+        loadMoreTriggeredForCount !== props.artworks.length
+      ) {
+        loadMoreTriggeredForCount = props.artworks.length;
+        props.onLoadMore();
+      }
+    });
+  };
+
+  return (
+    <div
+      ref={containerRef}
+      onScroll={handleScroll}
+      class="relative flex-1 overflow-y-auto overflow-x-hidden bg-neutral-950 select-none"
+      style={{ "contain": "strict" }}
+    >
+      <div
+        class="relative w-full"
+        style={{ height: `${layout().totalHeight}px` }}
+      >
+        <For each={visibleCards()}>
+          {(card) => (
+            <GridCard
+              card={card}
+              onSelect={props.onSelect}
+              onToggleBookmark={props.onToggleBookmark}
+            />
+          )}
+        </For>
+      </div>
+
+      <Show when={props.loadingMore}>
+        <div class="py-4 text-center text-xs text-neutral-500">
+          Loading more artworks...
+        </div>
+      </Show>
+    </div>
+  );
+}
+
+interface GridCardProps {
+  card: PositionedCard;
+  onSelect: (artwork: Artwork) => void;
+  onToggleBookmark: (artwork: Artwork) => void;
+}
+
+function GridCard(props: GridCardProps) {
+  const [decoded, setDecoded] = createSignal(false);
+
+  const thumbUrl = () => {
+    const page0 = props.card.artwork.pages[0];
+    if (!page0) return "";
+    // Use `medium` in the grid so opening the viewer has `medium` pre-cached at 0ms.
+    return buildPximgUrl(
+      props.card.artwork.id,
+      0,
+      "medium",
+      page0.medium || page0.square_medium,
+    );
+  };
+
+  const handleLoad = (e: Event) => {
+    const img = e.currentTarget as HTMLImageElement;
+    if (typeof img.decode === "function") {
+      img
+        .decode()
+        .then(() => setDecoded(true))
+        .catch(() => setDecoded(true));
+    } else {
+      setDecoded(true);
+    }
+  };
+
+  return (
+    <div
+      onClick={() => props.onSelect(props.card.artwork)}
+      class="group absolute overflow-hidden rounded-lg bg-neutral-900 border border-neutral-800/70 cursor-pointer will-change-transform"
+      style={{
+        transform: `translate3d(${props.card.x}px, ${props.card.y}px, 0)`,
+        width: `${props.card.width}px`,
+        height: `${props.card.height}px`,
+      }}
+    >
+      <img
+        src={thumbUrl()}
+        alt={props.card.artwork.title}
+        decoding="async"
+        onLoad={handleLoad}
+        class="h-full w-full object-cover transition-opacity duration-150"
+        classList={{
+          "opacity-100": decoded(),
+          "opacity-0": !decoded(),
+        }}
+      />
+
+      {/* Top-right badges */}
+      <div class="pointer-events-none absolute top-2 right-2 flex items-center gap-1">
+        <Show when={props.card.artwork.is_ai_generated}>
+          <span class="rounded bg-amber-500/80 px-1.5 py-0.5 text-[10px] font-bold text-black">
+            AI
+          </span>
+        </Show>
+        <Show when={props.card.artwork.page_count > 1}>
+          <span class="rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs">
+            {props.card.artwork.page_count}P
+          </span>
+        </Show>
+      </div>
+
+      {/* Hover overlay with title, artist, and quick bookmark */}
+      <div class="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-2.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+        <div class="min-w-0">
+          <div class="truncate text-xs font-medium text-white">
+            {props.card.artwork.title}
+          </div>
+          <div class="truncate text-[11px] text-neutral-300">
+            {props.card.artwork.user_name}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            props.onToggleBookmark(props.card.artwork);
+          }}
+          class="shrink-0 rounded-full p-1.5 text-xs transition-colors"
+          classList={{
+            "bg-rose-500 text-white": props.card.artwork.is_bookmarked,
+            "bg-black/60 text-neutral-200 hover:bg-rose-500/80":
+              !props.card.artwork.is_bookmarked,
+          }}
+          title={props.card.artwork.is_bookmarked ? "Remove bookmark" : "Bookmark"}
+        >
+          ♥
+        </button>
+      </div>
+    </div>
+  );
 }

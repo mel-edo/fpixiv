@@ -1,21 +1,95 @@
-import { createSignal, onMount } from "solid-js";
+import { For, Show, createSignal, onMount } from "solid-js";
 import { AuthModal } from "./components/AuthModal";
+import { TagBuilder } from "./components/TagBuilder";
+import { Viewer } from "./components/Viewer";
+import { VirtualGrid } from "./components/VirtualGrid";
 import { authStatus, refreshAuthStatus } from "./stores/auth";
+import {
+  type FeedMode,
+  type RankingMode,
+  feedError,
+  feedLoading,
+  feedLoadingMore,
+  feedMode,
+  filteredArtworks,
+  loadFeed,
+  loadMoreFeed,
+  rankingMode,
+  setRankingMode,
+  toggleBookmark,
+} from "./stores/feed";
+import { loadPresets } from "./stores/query";
+import { activeArtwork, openArtwork } from "./stores/viewer";
+
+const FEED_TABS: { id: FeedMode; label: string }[] = [
+  { id: "recommended", label: "Home" },
+  { id: "search", label: "Search" },
+  { id: "ranking", label: "Ranking" },
+  { id: "bookmarks", label: "Bookmarks" },
+];
 
 export function App() {
   const [authOpen, setAuthOpen] = createSignal(false);
 
-  onMount(() => {
-    void refreshAuthStatus();
+  onMount(async () => {
+    await Promise.all([refreshAuthStatus(), loadPresets()]);
+    if (authStatus().has_refresh_token) {
+      void loadFeed("recommended");
+    }
   });
 
+  const handleSearch = () => {
+    void loadFeed("search");
+  };
+
   return (
-    <main class="min-h-screen flex flex-col items-center justify-center p-6 bg-neutral-950 text-neutral-100">
-      <div class="max-w-lg w-full rounded-xl border border-neutral-800 bg-neutral-900/60 p-6 shadow-xl">
-        <div class="flex items-center justify-between mb-3">
-          <h1 class="text-xl font-semibold tracking-tight text-white">
-            f(ast) pixiv <span class="text-xs font-mono text-sky-400">fpixiv</span>
-          </h1>
+    <div class="flex h-screen w-screen flex-col overflow-hidden bg-neutral-950 text-neutral-100">
+      {/* Top Navigation & Boolean Tag Bar */}
+      <header class="shrink-0 border-b border-neutral-800/80 bg-neutral-950/95 px-4 py-3 space-y-2.5">
+        <div class="flex items-center justify-between gap-4">
+          <div class="flex items-center gap-4">
+            <h1 class="text-base font-bold tracking-tight text-white">
+              f(ast) pixiv{" "}
+              <span class="text-[11px] font-mono font-normal text-sky-400">
+                fpixiv
+              </span>
+            </h1>
+
+            <nav class="flex items-center gap-1 rounded-lg bg-neutral-900 p-1 border border-neutral-800">
+              <For each={FEED_TABS}>
+                {(tab) => (
+                  <button
+                    type="button"
+                    onClick={() => void loadFeed(tab.id)}
+                    class="rounded-md px-3 py-1 text-xs font-medium transition-colors"
+                    classList={{
+                      "bg-sky-500 text-white": feedMode() === tab.id,
+                      "text-neutral-400 hover:text-white": feedMode() !== tab.id,
+                    }}
+                  >
+                    {tab.label}
+                  </button>
+                )}
+              </For>
+            </nav>
+
+            <Show when={feedMode() === "ranking"}>
+              <select
+                value={rankingMode()}
+                onChange={(e) => {
+                  setRankingMode(e.currentTarget.value as RankingMode);
+                  void loadFeed("ranking");
+                }}
+                class="rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200"
+              >
+                <option value="day">Daily</option>
+                <option value="week">Weekly</option>
+                <option value="month">Monthly</option>
+                <option value="day_r18">Daily R-18</option>
+              </select>
+            </Show>
+          </div>
+
           <button
             type="button"
             onClick={() => setAuthOpen(true)}
@@ -28,14 +102,68 @@ export function App() {
                 : "Configure Auth"}
           </button>
         </div>
-        <p class="text-sm text-neutral-400 leading-relaxed">
-          Phase 2 ready: OS keyring credential storage, lean HTTP/2 Pixiv API
-          client, and data normalization wired.
-        </p>
-      </div>
+
+        <TagBuilder onSearch={handleSearch} />
+      </header>
+
+      {/* Feed Status / Error Banner */}
+      <Show when={feedError()}>
+        <div class="mx-4 mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+          {feedError()}
+        </div>
+      </Show>
+
+      {/* Virtualized Feed Grid (kept mounted to preserve exact scroll position) */}
+      <Show
+        when={!feedLoading()}
+        fallback={
+          <div class="flex flex-1 items-center justify-center text-sm text-neutral-500">
+            Loading artworks...
+          </div>
+        }
+      >
+        <Show
+          when={filteredArtworks().length > 0}
+          fallback={
+            <div class="flex flex-1 flex-col items-center justify-center gap-3 text-center p-6">
+              <p class="text-sm text-neutral-400">
+                {authStatus().has_refresh_token
+                  ? "No artworks match your current feed or filter."
+                  : "Connect your Pixiv OAuth refresh token to start browsing."}
+              </p>
+              <Show when={!authStatus().has_refresh_token}>
+                <button
+                  type="button"
+                  onClick={() => setAuthOpen(true)}
+                  class="rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-400"
+                >
+                  Configure Pixiv Auth
+                </button>
+              </Show>
+            </div>
+          }
+        >
+          <VirtualGrid
+            artworks={filteredArtworks()}
+            onSelect={(art) => openArtwork(art, 0)}
+            onToggleBookmark={(art) => void toggleBookmark(art)}
+            onLoadMore={() => void loadMoreFeed()}
+            loadingMore={feedLoadingMore()}
+          />
+        </Show>
+      </Show>
+
+      {/* Fullscreen Artwork Viewer Overlay */}
+      <Show when={activeArtwork()}>
+        <Viewer
+          artworks={filteredArtworks()}
+          onSelectArtwork={(art) => openArtwork(art, 0)}
+          onTagSearch={handleSearch}
+        />
+      </Show>
 
       <AuthModal open={authOpen()} onClose={() => setAuthOpen(false)} />
-    </main>
+    </div>
   );
 }
 

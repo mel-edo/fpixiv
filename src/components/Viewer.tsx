@@ -1,4 +1,489 @@
-// Single-page & continuous strip viewer + pan/zoom — implemented in Phase 4/5
-export function Viewer() {
-  return null;
+import {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  onMount,
+} from "solid-js";
+import type { Artwork, Tag } from "../stores/types";
+import {
+  activeArtwork,
+  closeViewer,
+  currentPage,
+  goBackArtwork,
+  historyStack,
+  setCurrentPage,
+  setShowComments,
+  setShowMetadata,
+  setViewMode,
+  setViewerQuality,
+  setZenMode,
+  showComments,
+  showMetadata,
+  viewMode,
+  viewerQuality,
+  zenMode,
+} from "../stores/viewer";
+import { toggleBookmark } from "../stores/feed";
+import { appendTagToQuery, setQueryText } from "../stores/query";
+import { ProgressiveImage } from "./ProgressiveImage";
+import { CommentsDrawer } from "./CommentsDrawer";
+
+interface ViewerProps {
+  artworks: Artwork[];
+  onSelectArtwork: (artwork: Artwork) => void;
+  onTagSearch: () => void;
+}
+
+export function Viewer(props: ViewerProps) {
+  const artwork = () => activeArtwork()!;
+
+  // Pan & zoom state for Single-Page mode
+  const [scale, setScale] = createSignal(1);
+  const [panX, setPanX] = createSignal(0);
+  const [panY, setPanY] = createSignal(0);
+  const [dragging, setDragging] = createSignal(false);
+
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let panStartX = 0;
+  let panStartY = 0;
+  let stageRef: HTMLDivElement | undefined;
+
+  const resetZoom = () => {
+    setScale(1);
+    setPanX(0);
+    setPanY(0);
+  };
+
+  // Reset pan/zoom when switching artwork or page
+  createEffect(() => {
+    artwork().id;
+    currentPage();
+    resetZoom();
+  });
+
+  const currentPageUrls = createMemo(() => {
+    const pages = artwork().pages;
+    const idx = Math.min(currentPage(), Math.max(0, pages.length - 1));
+    return pages[idx];
+  });
+
+  const goPrev = () => {
+    if (currentPage() > 0) {
+      setCurrentPage((p) => p - 1);
+      return;
+    }
+    const idx = props.artworks.findIndex((a) => a.id === artwork().id);
+    if (idx > 0) {
+      props.onSelectArtwork(props.artworks[idx - 1]);
+    }
+  };
+
+  const goNext = () => {
+    if (currentPage() + 1 < artwork().page_count) {
+      setCurrentPage((p) => p + 1);
+      return;
+    }
+    const idx = props.artworks.findIndex((a) => a.id === artwork().id);
+    if (idx >= 0 && idx + 1 < props.artworks.length) {
+      props.onSelectArtwork(props.artworks[idx + 1]);
+    }
+  };
+
+  const toggleFitZoom = () => {
+    if (scale() > 1.05) {
+      resetZoom();
+    } else {
+      setScale(2);
+      setPanX(0);
+      setPanY(0);
+    }
+  };
+
+  onMount(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement
+      ) {
+        return;
+      }
+
+      if (e.altKey && e.key === "ArrowLeft") {
+        e.preventDefault();
+        goBackArtwork();
+        return;
+      }
+
+      switch (e.key) {
+        case "Escape":
+          e.preventDefault();
+          if (zenMode()) {
+            setZenMode(false);
+          } else {
+            closeViewer();
+          }
+          break;
+        case "ArrowLeft":
+        case "a":
+        case "A":
+          e.preventDefault();
+          goPrev();
+          break;
+        case "ArrowRight":
+        case "d":
+        case "D":
+          e.preventDefault();
+          goNext();
+          break;
+        case " ":
+          e.preventDefault();
+          toggleFitZoom();
+          break;
+        case "f":
+        case "F":
+          e.preventDefault();
+          setZenMode((z) => !z);
+          break;
+        case "o":
+        case "O":
+          e.preventDefault();
+          setViewerQuality((q) => (q === "large" ? "original" : "large"));
+          break;
+        case "b":
+        case "B":
+          e.preventDefault();
+          void toggleBookmark(artwork());
+          break;
+        case "c":
+        case "C":
+          e.preventDefault();
+          setShowComments((c) => !c);
+          break;
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    onCleanup(() => window.removeEventListener("keydown", onKeyDown));
+  });
+
+  const handleWheel = (e: WheelEvent) => {
+    if (viewMode() !== "single" || !stageRef) return;
+    e.preventDefault();
+
+    const rect = stageRef.getBoundingClientRect();
+    const cx = e.clientX - rect.left - rect.width / 2;
+    const cy = e.clientY - rect.top - rect.height / 2;
+
+    const prevScale = scale();
+    const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+    const nextScale = Math.min(8, Math.max(1, prevScale * factor));
+    if (nextScale === 1) {
+      resetZoom();
+      return;
+    }
+
+    const ratio = nextScale / prevScale;
+    setPanX((px) => cx - (cx - px) * ratio);
+    setPanY((py) => cy - (cy - py) * ratio);
+    setScale(nextScale);
+  };
+
+  const handlePointerDown = (e: PointerEvent) => {
+    if (viewMode() !== "single" || scale() <= 1 || e.button !== 0) return;
+    setDragging(true);
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    panStartX = panX();
+    panStartY = panY();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+
+  const handlePointerMove = (e: PointerEvent) => {
+    if (!dragging()) return;
+    setPanX(panStartX + (e.clientX - dragStartX));
+    setPanY(panStartY + (e.clientY - dragStartY));
+  };
+
+  const handlePointerUp = () => {
+    setDragging(false);
+  };
+
+  const handleTagClick = (tag: Tag, e: MouseEvent) => {
+    const mode = e.shiftKey ? "not" : e.altKey ? "or" : "and";
+    appendTagToQuery(tag.name, mode);
+    closeViewer();
+    props.onTagSearch();
+  };
+
+  return (
+    <div class="fixed inset-0 z-40 flex flex-col bg-neutral-950 text-neutral-100">
+      {/* Top Toolbar (hidden in Zen Mode) */}
+      <Show when={!zenMode()}>
+        <header class="flex h-12 shrink-0 items-center justify-between border-b border-neutral-800/80 bg-neutral-900/80 px-4 backdrop-blur-md">
+          <div class="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={closeViewer}
+              class="rounded-lg border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-xs font-medium text-neutral-200 hover:bg-neutral-700"
+            >
+              Esc
+            </button>
+            <Show when={historyStack().length > 0}>
+              <button
+                type="button"
+                onClick={goBackArtwork}
+                class="rounded-lg border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-700"
+                title="Alt+Left"
+              >
+                ← History
+              </button>
+            </Show>
+            <h2 class="truncate text-sm font-semibold text-white">
+              {artwork().title}
+            </h2>
+            <span class="shrink-0 text-xs text-neutral-400">
+              by {artwork().user_name}
+            </span>
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0">
+            <Show when={artwork().page_count > 1}>
+              <span class="rounded bg-neutral-800 px-2 py-1 font-mono text-xs text-neutral-300">
+                {currentPage() + 1} / {artwork().page_count}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setViewMode((m) => (m === "single" ? "strip" : "single"))
+                }
+                class="rounded-lg border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800"
+              >
+                {viewMode() === "single" ? "Strip Mode" : "Single Page"}
+              </button>
+            </Show>
+
+            <button
+              type="button"
+              onClick={() =>
+                setViewerQuality((q) => (q === "large" ? "original" : "large"))
+              }
+              class="rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors"
+              classList={{
+                "border-amber-500/50 bg-amber-500/15 text-amber-300":
+                  viewerQuality() === "original",
+                "border-neutral-700 text-neutral-300 hover:bg-neutral-800":
+                  viewerQuality() === "large",
+              }}
+              title="Toggle Original Quality (O)"
+            >
+              {viewerQuality() === "original" ? "Original" : "Large (O)"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void toggleBookmark(artwork())}
+              class="rounded-lg border px-2.5 py-1 text-xs font-medium"
+              classList={{
+                "border-rose-500/50 bg-rose-500/15 text-rose-300":
+                  artwork().is_bookmarked,
+                "border-neutral-700 text-neutral-300 hover:bg-neutral-800":
+                  !artwork().is_bookmarked,
+              }}
+              title="Bookmark (B)"
+            >
+              ♥ {artwork().total_bookmarks}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowComments((c) => !c)}
+              class="rounded-lg border px-2.5 py-1 text-xs"
+              classList={{
+                "border-sky-500/50 bg-sky-500/15 text-sky-300": showComments(),
+                "border-neutral-700 text-neutral-300 hover:bg-neutral-800":
+                  !showComments(),
+              }}
+              title="Comments (C)"
+            >
+              Comments
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowMetadata((m) => !m)}
+              class="rounded-lg border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800"
+            >
+              Info
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setZenMode(true)}
+              class="rounded-lg border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800"
+              title="Zen Mode (F)"
+            >
+              Zen
+            </button>
+          </div>
+        </header>
+      </Show>
+
+      {/* Main Viewer Body */}
+      <div class="relative flex flex-1 min-h-0 overflow-hidden">
+        {/* Image Stage */}
+        <Show
+          when={viewMode() === "single"}
+          fallback={
+            <div class="flex-1 overflow-y-auto px-4 py-6 space-y-4">
+              <For each={artwork().pages}>
+                {(pageUrls, idx) => (
+                  <div
+                    class="mx-auto max-w-4xl overflow-hidden rounded-lg bg-neutral-900"
+                    style={{
+                      "aspect-ratio": `${artwork().width} / ${Math.max(1, artwork().height)}`,
+                    }}
+                  >
+                    <ProgressiveImage
+                      illustId={artwork().id}
+                      page={idx()}
+                      urls={pageUrls}
+                      targetTier={viewerQuality()}
+                      alt={`${artwork().title} p${idx() + 1}`}
+                      class="h-full w-full object-contain"
+                    />
+                  </div>
+                )}
+              </For>
+            </div>
+          }
+        >
+          <div
+            ref={stageRef}
+            onWheel={handleWheel}
+            onDblClick={toggleFitZoom}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            class="relative flex-1 flex items-center justify-center overflow-hidden bg-neutral-950"
+            classList={{
+              "cursor-grab": scale() > 1 && !dragging(),
+              "cursor-grabbing": dragging(),
+            }}
+          >
+            <Show when={currentPageUrls()}>
+              {(urls) => (
+                <div
+                  class="flex items-center justify-center will-change-transform"
+                  style={{
+                    transform: `translate3d(${panX()}px, ${panY()}px, 0) scale(${scale()})`,
+                    "max-width": "100%",
+                    "max-height": "100%",
+                    "aspect-ratio": `${artwork().width} / ${Math.max(1, artwork().height)}`,
+                  }}
+                >
+                  <ProgressiveImage
+                    illustId={artwork().id}
+                    page={currentPage()}
+                    urls={urls()}
+                    targetTier={viewerQuality()}
+                    alt={artwork().title}
+                    class="max-h-[calc(100vh-3.5rem)] max-w-full object-contain select-none"
+                  />
+                </div>
+              )}
+            </Show>
+
+            {/* Left / Right clickable zones */}
+            <button
+              type="button"
+              onClick={goPrev}
+              class="absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-3 text-white opacity-0 hover:opacity-100 transition-opacity"
+              title="Previous (Left / A)"
+            >
+              ‹
+            </button>
+            <button
+              type="button"
+              onClick={goNext}
+              class="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-3 text-white opacity-0 hover:opacity-100 transition-opacity"
+              title="Next (Right / D)"
+            >
+              ›
+            </button>
+          </div>
+        </Show>
+
+        {/* Collapsible Metadata Sidebar */}
+        <Show when={!zenMode() && showMetadata()}>
+          <aside class="w-72 shrink-0 overflow-y-auto border-l border-neutral-800 bg-neutral-900/70 p-4 space-y-4 text-xs">
+            <div>
+              <h3 class="text-sm font-semibold text-white">{artwork().title}</h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setQueryText(artwork().user_name);
+                  closeViewer();
+                  props.onTagSearch();
+                }}
+                class="mt-1 text-sky-400 hover:underline"
+              >
+                {artwork().user_name} (ID {artwork().user_id})
+              </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 rounded-lg border border-neutral-800 bg-neutral-950/60 p-2.5 text-neutral-300">
+              <div>
+                <div class="text-[10px] text-neutral-500">Resolution</div>
+                <div class="font-mono">
+                  {artwork().width}×{artwork().height}
+                </div>
+              </div>
+              <div>
+                <div class="text-[10px] text-neutral-500">Views / Likes</div>
+                <div class="font-mono">
+                  {artwork().total_view} / {artwork().total_bookmarks}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div class="mb-1.5 text-[11px] font-medium text-neutral-400">
+                Tags (Click: AND · Shift: NOT · Alt: OR)
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <For each={artwork().tags}>
+                  {(tag) => (
+                    <button
+                      type="button"
+                      onClick={(e) => handleTagClick(tag, e)}
+                      class="rounded-md border border-neutral-700 bg-neutral-800/80 px-2 py-1 text-[11px] text-neutral-200 hover:border-sky-500/50 hover:text-sky-300 transition-colors"
+                    >
+                      #{tag.name}
+                      <Show when={tag.translated_name}>
+                        <span class="ml-1 text-neutral-400">
+                          ({tag.translated_name})
+                        </span>
+                      </Show>
+                    </button>
+                  )}
+                </For>
+              </div>
+            </div>
+          </aside>
+        </Show>
+
+        {/* Lazy-Loaded Comments Drawer */}
+        <Show when={!zenMode() && showComments()}>
+          <CommentsDrawer
+            illustId={artwork().id}
+            onClose={() => setShowComments(false)}
+          />
+        </Show>
+      </div>
+    </div>
+  );
 }
