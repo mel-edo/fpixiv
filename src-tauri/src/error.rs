@@ -31,6 +31,9 @@ pub enum AppError {
 
     #[error("Pixiv API error ({status}): {message}")]
     ApiError { status: u16, message: String },
+
+    #[error("Query syntax error: {0}")]
+    QueryParse(String),
 }
 
 pub type AppResult<T> = Result<T, AppError>;

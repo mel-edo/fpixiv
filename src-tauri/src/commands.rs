@@ -3,6 +3,7 @@ use tauri::State;
 use crate::models::{
     Artwork, AuthStatus, PaginatedArtworks, PaginatedComments, SearchParams,
 };
+use crate::query::{evaluate_artwork, extract_server_terms, parse_query, LocalFilters, QueryPreset};
 use crate::AppState;
 
 #[derive(serde::Serialize)]
@@ -169,4 +170,45 @@ pub async fn get_illust_comments(
         .get_illust_comments(illust_id, offset)
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn build_server_query(query_text: String) -> Result<String, String> {
+    let ast = parse_query(&query_text).map_err(|e| e.to_string())?;
+    Ok(extract_server_terms(&ast))
+}
+
+#[tauri::command]
+pub fn filter_artworks_local(
+    artworks: Vec<Artwork>,
+    query_text: String,
+    filters: LocalFilters,
+) -> Result<Vec<Artwork>, String> {
+    let ast = parse_query(&query_text).map_err(|e| e.to_string())?;
+    Ok(artworks
+        .into_iter()
+        .filter(|art| evaluate_artwork(&ast, art, &filters))
+        .collect())
+}
+
+#[tauri::command]
+pub fn list_query_presets(state: State<'_, AppState>) -> Result<Vec<QueryPreset>, String> {
+    state.presets.list().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn save_query_preset(
+    state: State<'_, AppState>,
+    name: String,
+    query_text: String,
+) -> Result<QueryPreset, String> {
+    state
+        .presets
+        .save(&name, &query_text)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn delete_query_preset(state: State<'_, AppState>, id: i64) -> Result<(), String> {
+    state.presets.delete(id).map_err(|e| e.to_string())
 }

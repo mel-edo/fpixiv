@@ -68,3 +68,23 @@ export interface SearchParams {
   sort?: SearchSort;
   offset?: string | null;
 }
+
+export type PageFilter = "all" | "single_page" | "multi_page";
+export type AspectFilter = "all" | "portrait" | "landscape" | "square";
+export type SafetyFilter = "all" | "safe_only" | "r18_only";
+
+export interface LocalFilters {
+  hide_ai: boolean;
+  min_bookmarks: number | null;
+  page_filter: PageFilter;
+  aspect_ratio: AspectFilter;
+  safety: SafetyFilter;
+  exact_tag_match: boolean;
+}
+
+export interface QueryPreset {
+  id: number;
+  name: string;
+  query_text: string;
+  created_at: number;
+}

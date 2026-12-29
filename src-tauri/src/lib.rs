@@ -16,10 +16,12 @@ use api::PixivClient;
 use cache::TwoTierCache;
 use proxy::client::build_http_client;
 use proxy::{handle_pximg_request, ImageProxy};
+use query::QueryPresetStore;
 
 pub struct AppState {
     pub proxy: Arc<ImageProxy>,
     pub pixiv: Arc<PixivClient>,
+    pub presets: QueryPresetStore,
     pub cancel_token: CancellationToken,
 }
 
@@ -46,6 +48,13 @@ pub fn run() {
             let cache = TwoTierCache::with_defaults(&cache_dir)
                 .expect("failed to initialize L1/L2 image cache");
 
+            let data_dir = app
+                .path()
+                .app_data_dir()
+                .expect("failed to resolve app data dir");
+            let presets = QueryPresetStore::open(&data_dir.join("queries.sqlite"))
+                .expect("failed to initialize query presets store");
+
             let cancel_token = CancellationToken::new();
             cache.spawn_eviction_worker(Duration::from_secs(60), cancel_token.clone());
 
@@ -53,6 +62,7 @@ pub fn run() {
             app.manage(AppState {
                 proxy,
                 pixiv: pixiv_client,
+                presets,
                 cancel_token,
             });
 
@@ -79,6 +89,11 @@ pub fn run() {
             commands::get_related_illusts,
             commands::set_bookmark,
             commands::get_illust_comments,
+            commands::build_server_query,
+            commands::filter_artworks_local,
+            commands::list_query_presets,
+            commands::save_query_preset,
+            commands::delete_query_preset,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
