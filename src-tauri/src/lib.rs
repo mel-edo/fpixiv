@@ -109,6 +109,8 @@ pub fn run() {
             commands::get_post_cache_status,
             commands::set_prefetch_concurrency,
             commands::get_prefetch_concurrency,
+            commands::prefetch_low_priority,
+            commands::run_cache_eviction,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

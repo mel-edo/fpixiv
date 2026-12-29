@@ -15,14 +15,17 @@ import {
   currentPage,
   goBackArtwork,
   historyStack,
+  openArtwork,
   setCurrentPage,
   setShowComments,
   setShowMetadata,
+  setShowRelated,
   setViewMode,
   setViewerQuality,
   setZenMode,
   showComments,
   showMetadata,
+  showRelated,
   viewMode,
   viewerQuality,
   zenMode,
@@ -32,6 +35,7 @@ import { appendTagToQuery, setQueryText } from "../stores/query";
 import { ProgressiveImage } from "./ProgressiveImage";
 import { CommentsDrawer } from "./CommentsDrawer";
 import { PrefetchBar } from "./PrefetchBar";
+import { RelatedPanel } from "./RelatedPanel";
 
 interface ViewerProps {
   artworks: Artwork[];
@@ -187,8 +191,19 @@ export function Viewer(props: ViewerProps) {
       }
     };
 
+    const onMouseUp = (e: MouseEvent) => {
+      if (e.button === 3) {
+        e.preventDefault();
+        goBackArtwork();
+      }
+    };
+
     window.addEventListener("keydown", onKeyDown);
-    onCleanup(() => window.removeEventListener("keydown", onKeyDown));
+    window.addEventListener("mouseup", onMouseUp);
+    onCleanup(() => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("mouseup", onMouseUp);
+    });
   });
 
   const handleWheel = (e: WheelEvent) => {
@@ -331,6 +346,19 @@ export function Viewer(props: ViewerProps) {
               title="Comments (C)"
             >
               Comments
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowRelated((r) => !r)}
+              class="rounded-lg border px-2.5 py-1 text-xs"
+              classList={{
+                "border-sky-500/50 bg-sky-500/15 text-sky-300": showRelated(),
+                "border-neutral-700 text-neutral-300 hover:bg-neutral-800":
+                  !showRelated(),
+              }}
+            >
+              Related
             </button>
 
             <button
@@ -514,6 +542,15 @@ export function Viewer(props: ViewerProps) {
           <CommentsDrawer
             illustId={artwork().id}
             onClose={() => setShowComments(false)}
+          />
+        </Show>
+
+        {/* Related / Similar Artworks Panel */}
+        <Show when={!zenMode() && showRelated()}>
+          <RelatedPanel
+            illustId={artwork().id}
+            onSelectArtwork={(rel) => openArtwork(rel, 0, true)}
+            onClose={() => setShowRelated(false)}
           />
         </Show>
       </div>

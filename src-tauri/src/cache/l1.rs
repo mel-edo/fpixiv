@@ -35,6 +35,10 @@ impl L1Cache {
         self.inner.invalidate(key).await;
     }
 
+    pub fn invalidate_all(&self) {
+        self.inner.invalidate_all();
+    }
+
     pub fn entry_count(&self) -> u64 {
         self.inner.entry_count()
     }

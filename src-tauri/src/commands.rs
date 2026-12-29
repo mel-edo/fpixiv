@@ -1,7 +1,8 @@
 use tauri::State;
 
 use crate::models::{
-    Artwork, AuthStatus, PageUrls, PaginatedArtworks, PaginatedComments, SearchParams, SizeTier,
+    Artwork, AuthStatus, CacheKey, PageUrls, PaginatedArtworks, PaginatedComments, SearchParams,
+    SizeTier,
 };
 use crate::query::{evaluate_artwork, extract_server_terms, parse_query, LocalFilters, QueryPreset};
 use crate::AppState;
@@ -252,4 +253,33 @@ pub fn set_prefetch_concurrency(state: State<'_, AppState>, concurrency: usize) 
 #[tauri::command]
 pub fn get_prefetch_concurrency(state: State<'_, AppState>) -> usize {
     state.prefetcher.get_concurrency()
+}
+
+#[derive(serde::Deserialize)]
+pub struct LowPriorityItem {
+    pub illust_id: u64,
+    pub page_index: u32,
+    pub tier: SizeTier,
+    pub url: String,
+}
+
+#[tauri::command]
+pub fn prefetch_low_priority(state: State<'_, AppState>, items: Vec<LowPriorityItem>) {
+    let mapped = items
+        .into_iter()
+        .map(|it| (CacheKey::new(it.illust_id, it.page_index, it.tier), it.url))
+        .collect();
+    state.prefetcher.enqueue_low_priority(mapped);
+}
+
+#[tauri::command]
+pub async fn run_cache_eviction(state: State<'_, AppState>) -> Result<usize, String> {
+    state.proxy.cache.l1.invalidate_all();
+    state
+        .proxy
+        .cache
+        .l2
+        .evict_if_needed()
+        .await
+        .map_err(|e| e.to_string())
 }

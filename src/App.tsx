@@ -1,5 +1,6 @@
 import { For, Show, createSignal, onMount } from "solid-js";
 import { AuthModal } from "./components/AuthModal";
+import { SettingsModal } from "./components/SettingsModal";
 import { TagBuilder } from "./components/TagBuilder";
 import { Viewer } from "./components/Viewer";
 import { VirtualGrid } from "./components/VirtualGrid";
@@ -30,6 +31,7 @@ const FEED_TABS: { id: FeedMode; label: string }[] = [
 
 export function App() {
   const [authOpen, setAuthOpen] = createSignal(false);
+  const [settingsOpen, setSettingsOpen] = createSignal(false);
 
   onMount(async () => {
     await Promise.all([refreshAuthStatus(), loadPresets()]);
@@ -90,17 +92,26 @@ export function App() {
             </Show>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setAuthOpen(true)}
-            class="inline-flex items-center rounded-full bg-sky-500/15 px-3 py-1 text-xs font-medium text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 transition-colors"
-          >
-            {authStatus().is_authenticated
-              ? `Connected: ${authStatus().user_name ?? "Pixiv"}`
-              : authStatus().has_refresh_token
-                ? "Token Saved (Connect)"
-                : "Configure Auth"}
-          </button>
+          <div class="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              class="rounded-full border border-neutral-800 bg-neutral-900 px-3 py-1 text-xs font-medium text-neutral-300 hover:bg-neutral-800 transition-colors"
+            >
+              Settings
+            </button>
+            <button
+              type="button"
+              onClick={() => setAuthOpen(true)}
+              class="inline-flex items-center rounded-full bg-sky-500/15 px-3 py-1 text-xs font-medium text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 transition-colors"
+            >
+              {authStatus().is_authenticated
+                ? `Connected: ${authStatus().user_name ?? "Pixiv"}`
+                : authStatus().has_refresh_token
+                  ? "Token Saved (Connect)"
+                  : "Configure Auth"}
+            </button>
+          </div>
         </div>
 
         <TagBuilder onSearch={handleSearch} />
@@ -163,6 +174,7 @@ export function App() {
       </Show>
 
       <AuthModal open={authOpen()} onClose={() => setAuthOpen(false)} />
+      <SettingsModal open={settingsOpen()} onClose={() => setSettingsOpen(false)} />
     </div>
   );
 }
