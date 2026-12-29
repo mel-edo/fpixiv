@@ -1,0 +1,32 @@
+[package]
+name = "fpixiv"
+version = "0.1.0"
+description = "f(ast) pixiv - high-performance desktop Pixiv artwork viewer"
+authors = ["fpixiv"]
+edition = "2021"
+
+[lib]
+name = "fpixiv_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "gzip", "brotli"] }
+moka = { version = "0.12", features = ["future"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+bytes = "1"
+http = "1"
+url = "2"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+tempfile = "3"

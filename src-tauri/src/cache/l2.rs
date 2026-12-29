@@ -1,0 +1,249 @@
+use bytes::Bytes;
+use rusqlite::{params, Connection, OptionalExtension};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio_util::sync::CancellationToken;
+use tracing::{debug, warn};
+
+use crate::error::AppResult;
+use crate::models::CachedImage;
+
+/// Default L2 disk cache capacity: 5 GiB.
+pub const DEFAULT_L2_MAX_BYTES: u64 = 5 * 1024 * 1024 * 1024;
+
+#[derive(Clone)]
+pub struct L2Cache {
+    db: Arc<Mutex<Connection>>,
+    blobs_dir: PathBuf,
+    max_bytes: u64,
+}
+
+impl L2Cache {
+    /// Opens (or initializes) the SQLite WAL index and blob directory under `cache_dir`.
+    pub fn open(cache_dir: &Path, max_bytes: u64) -> AppResult<Self> {
+        std::fs::create_dir_all(cache_dir)?;
+        let blobs_dir = cache_dir.join("blobs");
+        std::fs::create_dir_all(&blobs_dir)?;
+
+        let db_path = cache_dir.join("cache_index.sqlite");
+        let conn = Connection::open(db_path)?;
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = NORMAL;
+             PRAGMA temp_store = MEMORY;
+             CREATE TABLE IF NOT EXISTS cache_entries (
+                 key TEXT PRIMARY KEY,
+                 file_path TEXT NOT NULL,
+                 size_bytes INTEGER NOT NULL,
+                 last_accessed_at INTEGER NOT NULL,
+                 content_type TEXT NOT NULL,
+                 illust_id INTEGER NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS idx_cache_last_accessed
+                 ON cache_entries(last_accessed_at ASC);",
+        )?;
+
+        Ok(Self {
+            db: Arc::new(Mutex::new(conn)),
+            blobs_dir,
+            max_bytes,
+        })
+    }
+
+    /// Looks up an entry in SQLite, reads the blob from disk, and bumps `last_accessed_at`.
+    pub async fn get(&self, key: &str) -> AppResult<Option<CachedImage>> {
+        let lookup = {
+            let db = self.db.lock().expect("sqlite mutex poisoned");
+            let row: Option<(String, String)> = db
+                .query_row(
+                    "SELECT file_path, content_type FROM cache_entries WHERE key = ?1",
+                    params![key],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+
+            if let Some((ref file_path, _)) = row {
+                let now = now_nanos();
+                let _ = db.execute(
+                    "UPDATE cache_entries SET last_accessed_at = ?1 WHERE key = ?2",
+                    params![now, key],
+                );
+                let _ = file_path;
+            }
+            row
+        };
+
+        let Some((rel_path, content_type)) = lookup else {
+            return Ok(None);
+        };
+
+        let full_path = self.blobs_dir.join(&rel_path);
+        match tokio::fs::read(&full_path).await {
+            Ok(data) => Ok(Some(CachedImage {
+                bytes: Bytes::from(data),
+                content_type,
+            })),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // Stale index entry whose blob was removed externally; clean it up.
+                let db = self.db.lock().expect("sqlite mutex poisoned");
+                let _ = db.execute("DELETE FROM cache_entries WHERE key = ?1", params![key]);
+                Ok(None)
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Persists an image blob to disk and records it in SQLite, evicting LRU entries if needed.
+    pub async fn put(&self, key: &str, illust_id: u64, image: &CachedImage) -> AppResult<()> {
+        let file_name = format!("{}.bin", sanitize_key(key));
+        let full_path = self.blobs_dir.join(&file_name);
+        let tmp_path = self.blobs_dir.join(format!("{}.tmp", sanitize_key(key)));
+
+        tokio::fs::write(&tmp_path, &image.bytes).await?;
+        tokio::fs::rename(&tmp_path, &full_path).await?;
+
+        let size_bytes = image.bytes.len() as i64;
+        let now = now_nanos();
+
+        {
+            let db = self.db.lock().expect("sqlite mutex poisoned");
+            db.execute(
+                "INSERT INTO cache_entries (key, file_path, size_bytes, last_accessed_at, content_type, illust_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(key) DO UPDATE SET
+                     file_path = excluded.file_path,
+                     size_bytes = excluded.size_bytes,
+                     last_accessed_at = excluded.last_accessed_at,
+                     content_type = excluded.content_type,
+                     illust_id = excluded.illust_id",
+                params![
+                    key,
+                    file_name,
+                    size_bytes,
+                    now,
+                    image.content_type,
+                    illust_id as i64,
+                ],
+            )?;
+        }
+
+        self.evict_if_needed().await?;
+        Ok(())
+    }
+
+    /// Returns the total bytes currently tracked in `cache_entries`.
+    pub fn total_bytes(&self) -> AppResult<u64> {
+        let db = self.db.lock().expect("sqlite mutex poisoned");
+        let total: i64 = db.query_row(
+            "SELECT COALESCE(SUM(size_bytes), 0) FROM cache_entries",
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(total.max(0) as u64)
+    }
+
+    /// Evicts least-recently-used entries until total disk usage is `<= self.max_bytes`.
+    pub async fn evict_if_needed(&self) -> AppResult<usize> {
+        let to_delete: Vec<(String, String)> = {
+            let mut db = self.db.lock().expect("sqlite mutex poisoned");
+            let total: i64 = db.query_row(
+                "SELECT COALESCE(SUM(size_bytes), 0) FROM cache_entries",
+                [],
+                |r| r.get(0),
+            )?;
+            let mut total_u64 = total.max(0) as u64;
+            if total_u64 <= self.max_bytes {
+                return Ok(0);
+            }
+
+            let mut victims = Vec::new();
+            {
+                let mut stmt = db.prepare(
+                    "SELECT key, file_path, size_bytes FROM cache_entries ORDER BY last_accessed_at ASC",
+                )?;
+                let rows = stmt.query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)?,
+                    ))
+                })?;
+
+                for row in rows {
+                    if total_u64 <= self.max_bytes {
+                        break;
+                    }
+                    let (k, path, sz) = row?;
+                    victims.push((k, path));
+                    total_u64 = total_u64.saturating_sub(sz.max(0) as u64);
+                }
+            }
+
+            if !victims.is_empty() {
+                let tx = db.transaction()?;
+                {
+                    let mut del = tx.prepare("DELETE FROM cache_entries WHERE key = ?1")?;
+                    for (k, _) in &victims {
+                        del.execute(params![k])?;
+                    }
+                }
+                tx.commit()?;
+            }
+            victims
+        };
+
+        let count = to_delete.len();
+        for (_, rel_path) in to_delete {
+            let full_path = self.blobs_dir.join(rel_path);
+            if let Err(e) = tokio::fs::remove_file(&full_path).await {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    warn!("Failed to remove evicted cache blob {:?}: {}", full_path, e);
+                }
+            }
+        }
+
+        if count > 0 {
+            debug!("Evicted {} LRU entries from L2 disk cache", count);
+        }
+        Ok(count)
+    }
+
+    /// Spawns a background task that periodically enforces the L2 disk cache size limit.
+    pub fn spawn_eviction_worker(&self, interval: Duration, cancel: CancellationToken) {
+        let cache = self.clone();
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(interval);
+            loop {
+                tokio::select! {
+                    _ = cancel.cancelled() => break,
+                    _ = ticker.tick() => {
+                        if let Err(e) = cache.evict_if_needed().await {
+                            warn!("L2 background eviction error: {}", e);
+                        }
+                    }
+                }
+            }
+        });
+    }
+}
+
+fn now_nanos() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos()
+        .min(i64::MAX as u128) as i64
+}
+
+fn sanitize_key(key: &str) -> String {
+    key.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
