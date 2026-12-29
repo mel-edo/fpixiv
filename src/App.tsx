@@ -14,6 +14,7 @@ import {
   feedLoadingMore,
   feedMode,
   filteredArtworks,
+  initialImagesReady,
   loadFeed,
   loadMoreFeed,
   rankingMode,
@@ -45,7 +46,8 @@ export function App() {
   });
 
   const splashReady = () =>
-    bootChecked() && (!authStatus().has_refresh_token || !feedLoading());
+    bootChecked() &&
+    (!authStatus().has_refresh_token || (!feedLoading() && initialImagesReady()));
 
   // Automatically load initial feed right after the user authenticates
   createEffect(() => {
@@ -68,11 +70,8 @@ export function App() {
       <header class="shrink-0 border-b border-neutral-800/80 bg-neutral-950/95 px-4 py-3 space-y-2.5">
         <div class="flex items-center justify-between gap-4">
           <div class="flex items-center gap-4">
-            <h1 class="text-base font-bold tracking-tight text-white">
-              f(ast) pixiv{" "}
-              <span class="text-[11px] font-mono font-normal text-sky-400">
-                fpixiv
-              </span>
+            <h1 class="flex items-center justify-center px-1 text-base font-bold tracking-tight text-white select-none">
+              fpixiv
             </h1>
 
             <nav class="flex items-center gap-1 rounded-lg bg-neutral-900 p-1 border border-neutral-800">
@@ -121,13 +120,41 @@ export function App() {
             <button
               type="button"
               onClick={() => setAuthOpen(true)}
-              class="inline-flex items-center rounded-full bg-sky-500/15 px-3 py-1 text-xs font-medium text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 transition-colors"
+              title={
+                authStatus().is_authenticated
+                  ? `Connected: ${authStatus().user_name ?? "Pixiv"}`
+                  : authStatus().has_refresh_token
+                    ? "Token saved (click to connect)"
+                    : "Configure Pixiv Auth"
+              }
+              aria-label="Pixiv Authentication"
+              class="relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-neutral-800 bg-neutral-900 text-neutral-300 hover:bg-neutral-800 hover:text-white transition-colors"
             >
-              {authStatus().is_authenticated
-                ? `Connected: ${authStatus().user_name ?? "Pixiv"}`
-                : authStatus().has_refresh_token
-                  ? "Token Saved (Connect)"
-                  : "Configure Auth"}
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                class="h-4 w-4"
+              >
+                <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+                <circle cx="12" cy="7" r="4" />
+              </svg>
+              <span
+                class="absolute top-0.5 right-0.5 h-2 w-2 rounded-full ring-2 ring-neutral-950"
+                classList={{
+                  "bg-emerald-400": authStatus().is_authenticated,
+                  "bg-sky-400":
+                    !authStatus().is_authenticated &&
+                    authStatus().has_refresh_token,
+                  "bg-neutral-600":
+                    !authStatus().is_authenticated &&
+                    !authStatus().has_refresh_token,
+                }}
+              />
             </button>
           </div>
         </div>

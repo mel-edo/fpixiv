@@ -2,6 +2,7 @@ import { createEffect, createSignal } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import type { Artwork, PaginatedArtworks } from "./types";
 import { localFilters, queryText, setQueryError } from "./query";
+import { buildPximgUrl } from "../utils/pximg";
 
 export type FeedMode = "recommended" | "search" | "ranking" | "bookmarks";
 export type RankingMode = "day" | "week" | "month" | "day_r18";
@@ -12,6 +13,7 @@ const [rawArtworks, setRawArtworks] = createSignal<Artwork[]>([]);
 const [filteredArtworks, setFilteredArtworks] = createSignal<Artwork[]>([]);
 const [nextOffset, setNextOffset] = createSignal<string | null>(null);
 const [feedLoading, setFeedLoading] = createSignal(false);
+const [initialImagesReady, setInitialImagesReady] = createSignal(false);
 const [feedLoadingMore, setFeedLoadingMore] = createSignal(false);
 const [feedError, setFeedError] = createSignal<string | null>(null);
 
@@ -102,8 +104,40 @@ export async function loadFeed(mode?: FeedMode) {
     const page = await fetchPage(null);
     setRawArtworks(page.items);
     setNextOffset(page.next_offset);
+
+    // Pre-decode the first 10 visible thumbnails before dismissing startup splash
+    if (!initialImagesReady()) {
+      const preload = Promise.all(
+        page.items.slice(0, 10).map(
+          (art) =>
+            new Promise<void>((resolve) => {
+              const p0 = art.pages[0];
+              if (!p0) return resolve();
+              const img = new Image();
+              img.src = buildPximgUrl(
+                art.id,
+                0,
+                "medium",
+                p0.medium || p0.square_medium,
+              );
+              img.onload = () => {
+                if (typeof img.decode === "function") {
+                  img.decode().then(() => resolve()).catch(() => resolve());
+                } else {
+                  resolve();
+                }
+              };
+              img.onerror = () => resolve();
+            }),
+        ),
+      );
+      const timeout = new Promise<void>((r) => setTimeout(r, 1500));
+      await Promise.race([preload, timeout]);
+      setInitialImagesReady(true);
+    }
   } catch (err) {
     setFeedError(String(err));
+    setInitialImagesReady(true);
   } finally {
     setFeedLoading(false);
   }
@@ -174,6 +208,7 @@ export {
   filteredArtworks,
   nextOffset,
   feedLoading,
+  initialImagesReady,
   feedLoadingMore,
   feedError,
 };

@@ -18,16 +18,3 @@
 .animate-viewer-enter {
   animation: viewer-enter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-
-@keyframes splash-bar {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(220%);
-  }
-}
-
-.animate-splash-bar {
-  animation: splash-bar 950ms cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}

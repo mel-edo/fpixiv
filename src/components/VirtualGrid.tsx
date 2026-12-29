@@ -212,6 +212,12 @@ function GridCard(props: GridCardProps) {
       }}
     >
       <img
+        ref={(el) => {
+          if (el.complete && el.naturalWidth > 0) {
+            decodedCardIds.add(props.card.artwork.id);
+            setDecoded(true);
+          }
+        }}
         src={thumbUrl()}
         alt={props.card.artwork.title}
         decoding="async"

@@ -8,15 +8,22 @@ export function StartupSplash(props: StartupSplashProps) {
   const [expanded, setExpanded] = createSignal(false);
   const [minElapsed, setMinElapsed] = createSignal(false);
   const [maxElapsed, setMaxElapsed] = createSignal(false);
+  const [progress, setProgress] = createSignal(8);
   const [fadingOut, setFadingOut] = createSignal(false);
   const [visible, setVisible] = createSignal(true);
 
   onMount(() => {
-    const tExpand = setTimeout(() => setExpanded(true), 120);
-    const tMin = setTimeout(() => setMinElapsed(true), 600);
-    const tMax = setTimeout(() => setMaxElapsed(true), 2500);
+    // Hold f(px) briefly so it's clearly readable before morphing into f(ast) pixiv
+    const tBarStart = setTimeout(() => setProgress(45), 60);
+    const tExpand = setTimeout(() => {
+      setExpanded(true);
+      setProgress(78);
+    }, 360);
+    const tMin = setTimeout(() => setMinElapsed(true), 1050);
+    const tMax = setTimeout(() => setMaxElapsed(true), 3200);
 
     onCleanup(() => {
+      clearTimeout(tBarStart);
       clearTimeout(tExpand);
       clearTimeout(tMin);
       clearTimeout(tMax);
@@ -26,9 +33,13 @@ export function StartupSplash(props: StartupSplashProps) {
   createEffect(() => {
     if (!visible() || fadingOut()) return;
     if ((minElapsed() && props.ready) || maxElapsed()) {
-      setFadingOut(true);
-      const tHide = setTimeout(() => setVisible(false), 240);
-      onCleanup(() => clearTimeout(tHide));
+      setProgress(100);
+      const tFade = setTimeout(() => setFadingOut(true), 180);
+      const tHide = setTimeout(() => setVisible(false), 420);
+      onCleanup(() => {
+        clearTimeout(tFade);
+        clearTimeout(tHide);
+      });
     }
   });
 
@@ -46,16 +57,16 @@ export function StartupSplash(props: StartupSplashProps) {
             <span>f</span>
             <span class="text-sky-400">(</span>
             <span
-              class="inline-block overflow-hidden align-bottom transition-all duration-350 ease-out text-sky-400"
+              class="inline-block overflow-hidden align-bottom transition-all duration-450 ease-out text-sky-400"
               style={{
-                "max-width": expanded() ? "3.2rem" : "1.8rem",
+                "max-width": expanded() ? "3.2rem" : "2.1rem",
               }}
             >
               {expanded() ? "ast" : "px"}
             </span>
             <span class="text-sky-400">)</span>
             <span
-              class="inline-block overflow-hidden align-bottom transition-all duration-350 ease-out whitespace-nowrap"
+              class="inline-block overflow-hidden align-bottom transition-all duration-450 ease-out whitespace-nowrap"
               style={{
                 "max-width": expanded() ? "6rem" : "0px",
                 opacity: expanded() ? "1" : "0",
@@ -66,8 +77,11 @@ export function StartupSplash(props: StartupSplashProps) {
             </span>
           </div>
 
-          <div class="h-0.5 w-40 overflow-hidden rounded-full bg-neutral-800">
-            <div class="h-full w-1/2 rounded-full bg-gradient-to-r from-sky-500/40 via-sky-400 to-sky-500/40 animate-splash-bar" />
+          <div class="h-0.5 w-44 overflow-hidden rounded-full bg-neutral-800">
+            <div
+              class="h-full rounded-full bg-sky-400 transition-[width] duration-350 ease-out"
+              style={{ width: `${progress()}%` }}
+            />
           </div>
         </div>
       </div>
