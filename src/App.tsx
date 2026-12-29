@@ -82,12 +82,12 @@ export function App() {
                   setRankingMode(e.currentTarget.value as RankingMode);
                   void loadFeed("ranking");
                 }}
-                class="rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200"
+                class="rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 focus:border-sky-500 focus:outline-none"
               >
-                <option value="day">Daily</option>
-                <option value="week">Weekly</option>
-                <option value="month">Monthly</option>
-                <option value="day_r18">Daily R-18</option>
+                <option value="day" class="bg-neutral-900 text-neutral-200">Daily</option>
+                <option value="week" class="bg-neutral-900 text-neutral-200">Weekly</option>
+                <option value="month" class="bg-neutral-900 text-neutral-200">Monthly</option>
+                <option value="day_r18" class="bg-neutral-900 text-neutral-200">Daily R-18</option>
               </select>
             </Show>
           </div>

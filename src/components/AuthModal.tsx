@@ -65,9 +65,11 @@ export function AuthModal(props: AuthModalProps) {
             <button
               type="button"
               onClick={props.onClose}
-              class="text-neutral-400 hover:text-white text-sm px-2 py-1 rounded"
+              aria-label="Close"
+              title="Close (Esc)"
+              class="rounded-md px-2 py-1 text-sm leading-none text-neutral-400 hover:bg-red-500/15 hover:text-red-400 transition-colors"
             >
-              Esc
+              ✕
             </button>
           </div>
 
