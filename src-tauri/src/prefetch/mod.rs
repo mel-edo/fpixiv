@@ -110,7 +110,7 @@ impl PrefetchManager {
     /// Spawns the background dispatcher loop that drains the priority queue.
     pub fn spawn_worker(self: &Arc<Self>, shutdown: CancellationToken) {
         let mgr = Arc::clone(self);
-        tokio::spawn(async move {
+        tauri::async_runtime::spawn(async move {
             loop {
                 let maybe_task = {
                     let mut heap = mgr.queue.lock().expect("prefetch heap poisoned");

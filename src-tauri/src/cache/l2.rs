@@ -223,7 +223,7 @@ impl L2Cache {
     /// Spawns a background task that periodically enforces the L2 disk cache size limit.
     pub fn spawn_eviction_worker(&self, interval: Duration, cancel: CancellationToken) {
         let cache = self.clone();
-        tokio::spawn(async move {
+        tauri::async_runtime::spawn(async move {
             let mut ticker = tokio::time::interval(interval);
             loop {
                 tokio::select! {
