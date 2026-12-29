@@ -9,11 +9,12 @@ pub mod query;
 
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tokio_util::sync::CancellationToken;
 
 use api::PixivClient;
 use cache::TwoTierCache;
+use prefetch::{PrefetchManager, DEFAULT_PREFETCH_CONCURRENCY};
 use proxy::client::build_http_client;
 use proxy::{handle_pximg_request, ImageProxy};
 use query::QueryPresetStore;
@@ -22,6 +23,7 @@ pub struct AppState {
     pub proxy: Arc<ImageProxy>,
     pub pixiv: Arc<PixivClient>,
     pub presets: QueryPresetStore,
+    pub prefetcher: Arc<PrefetchManager>,
     pub cancel_token: CancellationToken,
 }
 
@@ -59,10 +61,18 @@ pub fn run() {
             cache.spawn_eviction_worker(Duration::from_secs(60), cancel_token.clone());
 
             let proxy = Arc::new(ImageProxy::new(http_client, cache));
+            let prefetcher = PrefetchManager::new(Arc::clone(&proxy), DEFAULT_PREFETCH_CONCURRENCY);
+            let app_handle = app.handle().clone();
+            prefetcher.set_progress_callback(Arc::new(move |evt| {
+                let _ = app_handle.emit("prefetch-progress", evt);
+            }));
+            prefetcher.spawn_worker(cancel_token.clone());
+
             app.manage(AppState {
                 proxy,
                 pixiv: pixiv_client,
                 presets,
+                prefetcher,
                 cancel_token,
             });
 
@@ -94,6 +104,11 @@ pub fn run() {
             commands::list_query_presets,
             commands::save_query_preset,
             commands::delete_query_preset,
+            commands::prefetch_post_window,
+            commands::cancel_post_prefetch,
+            commands::get_post_cache_status,
+            commands::set_prefetch_concurrency,
+            commands::get_prefetch_concurrency,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

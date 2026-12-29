@@ -1,1 +1,395 @@
-// Priority queue (P0-P3), semaphore, cancellation tokens — implemented in Phase 5.
+use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+use std::sync::{Arc, Mutex, RwLock};
+use tokio::sync::{Notify, Semaphore};
+use tokio_util::sync::CancellationToken;
+use tracing::debug;
+
+use crate::models::{CacheKey, PageUrls, SizeTier};
+use crate::proxy::ImageProxy;
+
+pub const DEFAULT_PREFETCH_CONCURRENCY: usize = 4;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Priority {
+    P0 = 0, // Critical: currently visible page
+    P1 = 1, // High: n+1, n+2, n-1
+    P2 = 2, // Normal: n+3..n+6 (or remaining pages if <= 20 pages)
+    P3 = 3, // Low: feed thumbnails & related artworks
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PrefetchProgressEvent {
+    pub illust_id: u64,
+    pub page_index: u32,
+    pub tier: SizeTier,
+}
+
+pub type ProgressCallback = Arc<dyn Fn(PrefetchProgressEvent) + Send + Sync>;
+
+#[derive(Clone)]
+struct PrefetchTask {
+    priority: Priority,
+    seq: u64,
+    key: CacheKey,
+    url: String,
+    cancel: CancellationToken,
+}
+
+impl PartialEq for PrefetchTask {
+    fn eq(&self, other: &Self) -> bool {
+        self.priority == other.priority && self.seq == other.seq
+    }
+}
+
+impl Eq for PrefetchTask {}
+
+impl PartialOrd for PrefetchTask {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for PrefetchTask {
+    fn cmp(&self, other: &Self) -> Ordering {
+        // Reverse ordering so BinaryHeap (max-heap) pops lowest Priority value (P0) first,
+        // and lowest seq (FIFO) within the same priority.
+        other
+            .priority
+            .cmp(&self.priority)
+            .then_with(|| other.seq.cmp(&self.seq))
+    }
+}
+
+/// Windowed multi-page prefetcher with `P0-P3` priority queue, bounded semaphore concurrency,
+/// and instant cancellation on page jump or viewer close.
+pub struct PrefetchManager {
+    proxy: Arc<ImageProxy>,
+    semaphore: RwLock<Arc<Semaphore>>,
+    concurrency: AtomicU64,
+    queue: Arc<Mutex<BinaryHeap<PrefetchTask>>>,
+    notify: Arc<Notify>,
+    seq: AtomicU64,
+    active_post_token: Mutex<Option<CancellationToken>>,
+    on_progress: RwLock<Option<ProgressCallback>>,
+}
+
+impl PrefetchManager {
+    pub fn new(proxy: Arc<ImageProxy>, concurrency: usize) -> Arc<Self> {
+        let clamped = concurrency.clamp(2, 8);
+        let manager = Arc::new(Self {
+            proxy,
+            semaphore: RwLock::new(Arc::new(Semaphore::new(clamped))),
+            concurrency: AtomicU64::new(clamped as u64),
+            queue: Arc::new(Mutex::new(BinaryHeap::new())),
+            notify: Arc::new(Notify::new()),
+            seq: AtomicU64::new(0),
+            active_post_token: Mutex::new(None),
+            on_progress: RwLock::new(None),
+        });
+        manager
+    }
+
+    pub fn set_progress_callback(&self, cb: ProgressCallback) {
+        *self.on_progress.write().expect("progress rwlock poisoned") = Some(cb);
+    }
+
+    pub fn set_concurrency(&self, concurrency: usize) {
+        let clamped = concurrency.clamp(2, 8);
+        self.concurrency.store(clamped as u64, AtomicOrdering::Relaxed);
+        *self.semaphore.write().expect("semaphore rwlock poisoned") =
+            Arc::new(Semaphore::new(clamped));
+    }
+
+    pub fn get_concurrency(&self) -> usize {
+        self.concurrency.load(AtomicOrdering::Relaxed) as usize
+    }
+
+    /// Spawns the background dispatcher loop that drains the priority queue.
+    pub fn spawn_worker(self: &Arc<Self>, shutdown: CancellationToken) {
+        let mgr = Arc::clone(self);
+        tokio::spawn(async move {
+            loop {
+                let maybe_task = {
+                    let mut heap = mgr.queue.lock().expect("prefetch heap poisoned");
+                    let mut popped = None;
+                    while let Some(task) = heap.pop() {
+                        if !task.cancel.is_cancelled() {
+                            popped = Some(task);
+                            break;
+                        }
+                    }
+                    popped
+                };
+
+                let Some(task) = maybe_task else {
+                    tokio::select! {
+                        _ = shutdown.cancelled() => break,
+                        _ = mgr.notify.notified() => continue,
+                    }
+                };
+
+                let sem = mgr
+                    .semaphore
+                    .read()
+                    .expect("semaphore rwlock poisoned")
+                    .clone();
+
+                let permit = tokio::select! {
+                    _ = shutdown.cancelled() => break,
+                    _ = task.cancel.cancelled() => continue,
+                    res = sem.acquire_owned() => match res {
+                        Ok(p) => p,
+                        Err(_) => continue,
+                    }
+                };
+
+                let mgr_clone = Arc::clone(&mgr);
+                tokio::spawn(async move {
+                    let _permit = permit;
+                    if task.cancel.is_cancelled() {
+                        return;
+                    }
+                    if mgr_clone
+                        .proxy
+                        .get_or_fetch(&task.key, &task.url)
+                        .await
+                        .is_ok()
+                    {
+                        if let Some(cb) = mgr_clone
+                            .on_progress
+                            .read()
+                            .expect("progress rwlock poisoned")
+                            .as_ref()
+                        {
+                            cb(PrefetchProgressEvent {
+                                illust_id: task.key.illust_id,
+                                page_index: task.key.page_index,
+                                tier: task.key.size_tier,
+                            });
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    /// Cancels any previous post's `P0-P2` tasks and enqueues a new priority window
+    /// around `current_page`.
+    pub fn prefetch_post_window(
+        &self,
+        illust_id: u64,
+        pages: &[PageUrls],
+        current_page: u32,
+        tier: SizeTier,
+    ) {
+        let new_token = CancellationToken::new();
+        {
+            let mut guard = self
+                .active_post_token
+                .lock()
+                .expect("active_post_token poisoned");
+            if let Some(prev) = guard.replace(new_token.clone()) {
+                prev.cancel();
+            }
+        }
+
+        let plan = build_window_plan(pages.len(), current_page as usize);
+        if plan.is_empty() {
+            return;
+        }
+
+        {
+            let mut heap = self.queue.lock().expect("prefetch heap poisoned");
+            for (idx, priority) in plan {
+                if let Some(page_urls) = pages.get(idx) {
+                    let url = match tier {
+                        SizeTier::SquareMedium => &page_urls.square_medium,
+                        SizeTier::Medium => &page_urls.medium,
+                        SizeTier::Large => &page_urls.large,
+                        SizeTier::Original => &page_urls.original,
+                    };
+                    if url.is_empty() {
+                        continue;
+                    }
+                    let seq = self.seq.fetch_add(1, AtomicOrdering::Relaxed);
+                    heap.push(PrefetchTask {
+                        priority,
+                        seq,
+                        key: CacheKey::new(illust_id, idx as u32, tier),
+                        url: url.clone(),
+                        cancel: new_token.clone(),
+                    });
+                }
+            }
+        }
+
+        debug!(
+            "Scheduled windowed prefetch for illust {} around page {} ({} pages)",
+            illust_id,
+            current_page,
+            pages.len()
+        );
+        self.notify.notify_one();
+    }
+
+    /// Cancels all active post prefetch tasks (e.g. when closing the viewer).
+    pub fn cancel_post_prefetch(&self) {
+        let mut guard = self
+            .active_post_token
+            .lock()
+            .expect("active_post_token poisoned");
+        if let Some(prev) = guard.take() {
+            prev.cancel();
+        }
+    }
+
+    /// Enqueues `P3` (low-priority) background tasks for feed thumbnails or related artworks.
+    pub fn enqueue_low_priority(&self, items: Vec<(CacheKey, String)>) {
+        if items.is_empty() {
+            return;
+        }
+        let token = CancellationToken::new();
+        {
+            let mut heap = self.queue.lock().expect("prefetch heap poisoned");
+            for (key, url) in items {
+                if url.is_empty() {
+                    continue;
+                }
+                let seq = self.seq.fetch_add(1, AtomicOrdering::Relaxed);
+                heap.push(PrefetchTask {
+                    priority: Priority::P3,
+                    seq,
+                    key,
+                    url,
+                    cancel: token.clone(),
+                });
+            }
+        }
+        self.notify.notify_one();
+    }
+
+    /// Returns per-page cache status (`true` = cached in L1 or L2) for `illust_id`.
+    pub async fn get_post_cache_status(
+        &self,
+        illust_id: u64,
+        page_count: u32,
+        tier: SizeTier,
+    ) -> Vec<bool> {
+        let mut status = Vec::with_capacity(page_count as usize);
+        for p in 0..page_count {
+            let key = CacheKey::new(illust_id, p, tier);
+            let cached = self.proxy.cache.contains(&key).await.unwrap_or(false);
+            status.push(cached);
+        }
+        status
+    }
+}
+
+/// Computes `(page_index, Priority)` pairs according to Section 3.4 of `spec_sheet.md`:
+/// - `P0`: `current`
+/// - `P1`: `current + 1`, `current + 2`, `current - 1`
+/// - `P2`: `current + 3 ..= current + 6` (or all remaining pages when `total_pages <= 20`)
+pub fn build_window_plan(total_pages: usize, current: usize) -> Vec<(usize, Priority)> {
+    if total_pages == 0 || current >= total_pages {
+        return Vec::new();
+    }
+
+    let mut seen = vec![false; total_pages];
+    let mut plan = Vec::with_capacity(total_pages);
+
+    let mut push = |idx: usize, prio: Priority| {
+        if idx < total_pages && !seen[idx] {
+            seen[idx] = true;
+            plan.push((idx, prio));
+        }
+    };
+
+    push(current, Priority::P0);
+    push(current + 1, Priority::P1);
+    push(current + 2, Priority::P1);
+    if current > 0 {
+        push(current - 1, Priority::P1);
+    }
+
+    if total_pages <= 20 {
+        for idx in (current + 3)..total_pages {
+            push(idx, Priority::P2);
+        }
+        for idx in 0..current {
+            push(idx, Priority::P2);
+        }
+    } else {
+        for idx in (current + 3)..=(current + 6) {
+            push(idx, Priority::P2);
+        }
+    }
+
+    plan
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_plan_for_large_post_prioritizes_correctly() {
+        let plan = build_window_plan(30, 5);
+        assert_eq!(plan[0], (5, Priority::P0));
+        assert_eq!(plan[1], (6, Priority::P1));
+        assert_eq!(plan[2], (7, Priority::P1));
+        assert_eq!(plan[3], (4, Priority::P1));
+        assert_eq!(
+            &plan[4..],
+            &[
+                (8, Priority::P2),
+                (9, Priority::P2),
+                (10, Priority::P2),
+                (11, Priority::P2),
+            ]
+        );
+    }
+
+    #[test]
+    fn window_plan_for_small_post_schedules_all_remaining_pages() {
+        let plan = build_window_plan(8, 2);
+        assert_eq!(plan.len(), 8);
+        assert_eq!(plan[0], (2, Priority::P0));
+        assert!(plan.contains(&(0, Priority::P2)));
+        assert!(plan.contains(&(7, Priority::P2)));
+    }
+
+    #[test]
+    fn priority_heap_pops_p0_before_p3_fifo() {
+        let mut heap = BinaryHeap::new();
+        let cancel = CancellationToken::new();
+
+        heap.push(PrefetchTask {
+            priority: Priority::P3,
+            seq: 1,
+            key: CacheKey::new(1, 0, SizeTier::Medium),
+            url: String::new(),
+            cancel: cancel.clone(),
+        });
+        heap.push(PrefetchTask {
+            priority: Priority::P1,
+            seq: 2,
+            key: CacheKey::new(1, 1, SizeTier::Large),
+            url: String::new(),
+            cancel: cancel.clone(),
+        });
+        heap.push(PrefetchTask {
+            priority: Priority::P0,
+            seq: 3,
+            key: CacheKey::new(1, 0, SizeTier::Large),
+            url: String::new(),
+            cancel,
+        });
+
+        assert_eq!(heap.pop().unwrap().priority, Priority::P0);
+        assert_eq!(heap.pop().unwrap().priority, Priority::P1);
+        assert_eq!(heap.pop().unwrap().priority, Priority::P3);
+    }
+}

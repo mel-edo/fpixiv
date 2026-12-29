@@ -132,6 +132,17 @@ impl L2Cache {
         Ok(())
     }
 
+    /// Returns `true` if `key` is indexed in SQLite without reading the blob from disk.
+    pub fn contains(&self, key: &str) -> AppResult<bool> {
+        let db = self.db.lock().expect("sqlite mutex poisoned");
+        let exists: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM cache_entries WHERE key = ?1)",
+            params![key],
+            |r| r.get(0),
+        )?;
+        Ok(exists)
+    }
+
     /// Returns the total bytes currently tracked in `cache_entries`.
     pub fn total_bytes(&self) -> AppResult<u64> {
         let db = self.db.lock().expect("sqlite mutex poisoned");

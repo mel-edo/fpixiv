@@ -7,6 +7,7 @@ import {
   onCleanup,
   onMount,
 } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
 import type { Artwork, Tag } from "../stores/types";
 import {
   activeArtwork,
@@ -30,6 +31,7 @@ import { toggleBookmark } from "../stores/feed";
 import { appendTagToQuery, setQueryText } from "../stores/query";
 import { ProgressiveImage } from "./ProgressiveImage";
 import { CommentsDrawer } from "./CommentsDrawer";
+import { PrefetchBar } from "./PrefetchBar";
 
 interface ViewerProps {
   artworks: Artwork[];
@@ -63,6 +65,25 @@ export function Viewer(props: ViewerProps) {
     artwork().id;
     currentPage();
     resetZoom();
+  });
+
+  // Trigger windowed P0-P2 prefetching around the active page
+  createEffect(() => {
+    const art = artwork();
+    const page = currentPage();
+    const tier = viewerQuality();
+    if (art.pages.length > 1) {
+      void invoke("prefetch_post_window", {
+        illustId: art.id,
+        pages: art.pages,
+        currentPage: page,
+        tier,
+      });
+    }
+  });
+
+  onCleanup(() => {
+    void invoke("cancel_post_prefetch");
   });
 
   const currentPageUrls = createMemo(() => {
@@ -414,6 +435,18 @@ export function Viewer(props: ViewerProps) {
             >
               ›
             </button>
+
+            <Show when={!zenMode() && artwork().page_count > 1}>
+              <div class="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2">
+                <PrefetchBar
+                  illustId={artwork().id}
+                  pageCount={artwork().page_count}
+                  currentPage={currentPage()}
+                  tier={viewerQuality()}
+                  onSelectPage={(p) => setCurrentPage(p)}
+                />
+              </div>
+            </Show>
           </div>
         </Show>
 

@@ -54,6 +54,15 @@ impl TwoTierCache {
         Ok(())
     }
 
+    /// Fast check whether `key` is present in L1 or L2 without reading disk bytes.
+    pub async fn contains(&self, key: &CacheKey) -> AppResult<bool> {
+        let storage_key = key.as_storage_key();
+        if self.l1.get(&storage_key).await.is_some() {
+            return Ok(true);
+        }
+        self.l2.contains(&storage_key)
+    }
+
     pub fn spawn_eviction_worker(&self, interval: Duration, cancel: CancellationToken) {
         self.l2.spawn_eviction_worker(interval, cancel);
     }

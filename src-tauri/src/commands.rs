@@ -1,7 +1,7 @@
 use tauri::State;
 
 use crate::models::{
-    Artwork, AuthStatus, PaginatedArtworks, PaginatedComments, SearchParams,
+    Artwork, AuthStatus, PageUrls, PaginatedArtworks, PaginatedComments, SearchParams, SizeTier,
 };
 use crate::query::{evaluate_artwork, extract_server_terms, parse_query, LocalFilters, QueryPreset};
 use crate::AppState;
@@ -211,4 +211,45 @@ pub fn save_query_preset(
 #[tauri::command]
 pub fn delete_query_preset(state: State<'_, AppState>, id: i64) -> Result<(), String> {
     state.presets.delete(id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn prefetch_post_window(
+    state: State<'_, AppState>,
+    illust_id: u64,
+    pages: Vec<PageUrls>,
+    current_page: u32,
+    tier: SizeTier,
+) {
+    state
+        .prefetcher
+        .prefetch_post_window(illust_id, &pages, current_page, tier);
+}
+
+#[tauri::command]
+pub fn cancel_post_prefetch(state: State<'_, AppState>) {
+    state.prefetcher.cancel_post_prefetch();
+}
+
+#[tauri::command]
+pub async fn get_post_cache_status(
+    state: State<'_, AppState>,
+    illust_id: u64,
+    page_count: u32,
+    tier: SizeTier,
+) -> Result<Vec<bool>, String> {
+    Ok(state
+        .prefetcher
+        .get_post_cache_status(illust_id, page_count, tier)
+        .await)
+}
+
+#[tauri::command]
+pub fn set_prefetch_concurrency(state: State<'_, AppState>, concurrency: usize) {
+    state.prefetcher.set_concurrency(concurrency);
+}
+
+#[tauri::command]
+pub fn get_prefetch_concurrency(state: State<'_, AppState>) -> usize {
+    state.prefetcher.get_concurrency()
 }
