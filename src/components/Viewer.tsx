@@ -62,6 +62,7 @@ export function Viewer(props: ViewerProps) {
   let slideRefs: (HTMLDivElement | undefined)[] = [];
   let syncingFromScroll = false;
   let programmaticScrollUntil = 0;
+  let hScrollTimer: ReturnType<typeof setTimeout> | undefined;
 
   const resetZoom = () => {
     setScale(1);
@@ -93,11 +94,14 @@ export function Viewer(props: ViewerProps) {
     if (hScrollRef && !syncingFromScroll && viewMode() === "single") {
       const targetSlide = slideRefs[page];
       if (targetSlide) {
-        programmaticScrollUntil = performance.now() + 420;
-        targetSlide.scrollIntoView({
+        programmaticScrollUntil = performance.now() + 500;
+        const targetLeft =
+          targetSlide.offsetLeft +
+          targetSlide.offsetWidth / 2 -
+          hScrollRef.clientWidth / 2;
+        hScrollRef.scrollTo({
+          left: Math.max(0, targetLeft),
           behavior: "smooth",
-          inline: "center",
-          block: "nearest",
         });
       }
     }
@@ -505,31 +509,38 @@ export function Viewer(props: ViewerProps) {
                     if (!hScrollRef || performance.now() < programmaticScrollUntil) {
                       return;
                     }
-                    const center = hScrollRef.scrollLeft + hScrollRef.clientWidth / 2;
-                    let closestIdx = currentPage();
-                    let bestDist = Infinity;
-                    for (let i = 0; i < slideRefs.length; i++) {
-                      const el = slideRefs[i];
-                      if (!el) continue;
-                      const elCenter = el.offsetLeft + el.offsetWidth / 2;
-                      const dist = Math.abs(elCenter - center);
-                      if (dist < bestDist) {
-                        bestDist = dist;
-                        closestIdx = i;
+                    if (hScrollTimer !== undefined) clearTimeout(hScrollTimer);
+                    hScrollTimer = setTimeout(() => {
+                      if (!hScrollRef || performance.now() < programmaticScrollUntil) {
+                        return;
                       }
-                    }
-                    if (closestIdx !== currentPage()) {
-                      syncingFromScroll = true;
-                      setCurrentPage(closestIdx);
-                      requestAnimationFrame(() => {
-                        syncingFromScroll = false;
-                      });
-                    }
+                      const center =
+                        hScrollRef.scrollLeft + hScrollRef.clientWidth / 2;
+                      let closestIdx = currentPage();
+                      let bestDist = Infinity;
+                      for (let i = 0; i < slideRefs.length; i++) {
+                        const el = slideRefs[i];
+                        if (!el) continue;
+                        const elCenter = el.offsetLeft + el.offsetWidth / 2;
+                        const dist = Math.abs(elCenter - center);
+                        if (dist < bestDist) {
+                          bestDist = dist;
+                          closestIdx = i;
+                        }
+                      }
+                      if (closestIdx !== currentPage()) {
+                        syncingFromScroll = true;
+                        setCurrentPage(closestIdx);
+                        requestAnimationFrame(() => {
+                          syncingFromScroll = false;
+                        });
+                      }
+                    }, 120);
                   }}
                   onClick={(e) => {
                     if (e.target === e.currentTarget) closeViewer();
                   }}
-                  class="flex h-full w-full items-center gap-4 overflow-x-auto overflow-y-hidden snap-x snap-mandatory px-[14vw]"
+                  class="flex h-full w-full items-center gap-4 overflow-x-auto overflow-y-hidden px-[14vw]"
                 >
                   <For each={artwork().pages}>
                     {(pageUrls, idx) => (
@@ -543,13 +554,16 @@ export function Viewer(props: ViewerProps) {
                             setCurrentPage(idx());
                           }
                         }}
-                        class="flex h-[calc(100vh-4.5rem)] shrink-0 snap-center items-center justify-center"
+                        class="flex h-[calc(100vh-4.5rem)] shrink-0 items-center justify-center"
                         classList={{
                           "cursor-pointer": idx() !== currentPage(),
                         }}
                       >
                         <Show
-                          when={Math.abs(idx() - currentPage()) <= 3}
+                          when={
+                            artwork().page_count <= 25 ||
+                            Math.abs(idx() - currentPage()) <= 4
+                          }
                           fallback={
                             <div
                               class="h-full bg-neutral-900/40 rounded"
