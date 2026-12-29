@@ -6,9 +6,11 @@ import {
   onCleanup,
   onMount,
 } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
 import type { Artwork } from "../stores/types";
 import { uiZoom } from "../stores/ui";
 import { buildPximgUrl } from "../utils/pximg";
+import { BoundedSet } from "../utils/lruSet";
 
 interface VirtualGridProps {
   artworks: Artwork[];
@@ -30,9 +32,10 @@ const GAP = 12;
 const PADDING = 16;
 const OVERSCAN_PX = 1400;
 const SCROLL_BUCKET_PX = 240;
+const SPATIAL_BUCKET_HEIGHT = 500;
 
-// Track already-decoded artwork IDs so re-entering cards appear instantly without re-fading.
-const decodedCardIds = new Set<number>();
+// Bounded cache of decoded artwork IDs so re-entering cards appear instantly without leaking heap.
+const decodedCardIds = new BoundedSet<number>(500);
 
 export function VirtualGrid(props: VirtualGridProps) {
   let containerRef: HTMLDivElement | undefined;
@@ -99,15 +102,45 @@ export function VirtualGrid(props: VirtualGridProps) {
     }
 
     const totalHeight = Math.max(...colHeights, 0) + PADDING;
-    return { positioned, totalHeight };
+
+    // Index cards into 500px vertical spatial buckets for O(1) viewport slicing
+    const buckets = new Map<number, PositionedCard[]>();
+    for (const card of positioned) {
+      const startB = Math.floor(card.y / SPATIAL_BUCKET_HEIGHT);
+      const endB = Math.floor((card.y + card.height) / SPATIAL_BUCKET_HEIGHT);
+      for (let b = startB; b <= endB; b++) {
+        let arr = buckets.get(b);
+        if (!arr) {
+          arr = [];
+          buckets.set(b, arr);
+        }
+        arr.push(card);
+      }
+    }
+
+    return { buckets, totalHeight };
   });
 
   const visibleCards = createMemo(() => {
-    const top = scrollBucket() - OVERSCAN_PX;
+    const top = Math.max(0, scrollBucket() - OVERSCAN_PX);
     const bottom = scrollBucket() + viewportHeight() + OVERSCAN_PX;
-    return layout().positioned.filter(
-      (item) => item.y + item.height >= top && item.y <= bottom,
-    );
+    const startB = Math.floor(top / SPATIAL_BUCKET_HEIGHT);
+    const endB = Math.floor(bottom / SPATIAL_BUCKET_HEIGHT);
+    const { buckets } = layout();
+
+    const seen = new Set<number>();
+    const out: PositionedCard[] = [];
+    for (let b = startB; b <= endB; b++) {
+      const list = buckets.get(b);
+      if (!list) continue;
+      for (const item of list) {
+        if (!seen.has(item.artwork.id)) {
+          seen.add(item.artwork.id);
+          out.push(item);
+        }
+      }
+    }
+    return out;
   });
 
   const handleScroll = () => {
@@ -175,6 +208,33 @@ function GridCard(props: GridCardProps) {
   const [decoded, setDecoded] = createSignal(
     decodedCardIds.has(props.card.artwork.id),
   );
+  let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const handleMouseEnter = () => {
+    const page0 = props.card.artwork.pages[0];
+    if (!page0?.large) return;
+    hoverTimer = setTimeout(() => {
+      void invoke("prefetch_low_priority", {
+        items: [
+          {
+            illust_id: props.card.artwork.id,
+            page_index: 0,
+            tier: "large",
+            url: page0.large,
+          },
+        ],
+      });
+    }, 90);
+  };
+
+  const handleMouseLeave = () => {
+    if (hoverTimer !== undefined) {
+      clearTimeout(hoverTimer);
+      hoverTimer = undefined;
+    }
+  };
+
+  onCleanup(handleMouseLeave);
 
   const thumbUrl = () => {
     const page0 = props.card.artwork.pages[0];
@@ -205,6 +265,8 @@ function GridCard(props: GridCardProps) {
   return (
     <div
       onClick={() => props.onSelect(props.card.artwork)}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
       class="group absolute overflow-hidden rounded-lg bg-neutral-900 border border-neutral-800/70 cursor-pointer"
       style={{
         transform: `translate3d(${props.card.x}px, ${props.card.y}px, 0)`,

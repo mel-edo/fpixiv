@@ -3,7 +3,7 @@ pub mod lexer;
 pub mod parser;
 pub mod presets;
 
-pub use evaluator::{evaluate_artwork, LocalFilters};
+pub use evaluator::{evaluate_artwork, evaluate_meta_item, ArtworkFilterMeta, LocalFilters};
 pub use parser::{extract_server_terms, parse_query, QueryNode};
 pub use presets::{QueryPreset, QueryPresetStore};
 

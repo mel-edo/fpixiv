@@ -66,6 +66,14 @@ impl TwoTierCache {
     pub fn spawn_eviction_worker(&self, interval: Duration, cancel: CancellationToken) {
         self.l2.spawn_eviction_worker(interval, cancel);
     }
+
+    pub fn spawn_startup_warmup(&self, limit: usize) {
+        let l1 = self.l1.clone();
+        let l2 = self.l2.clone();
+        tauri::async_runtime::spawn(async move {
+            l2.warm_recent_to_l1(&l1, limit).await;
+        });
+    }
 }
 
 #[cfg(test)]

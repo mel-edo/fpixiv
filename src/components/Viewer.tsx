@@ -107,7 +107,8 @@ export function Viewer(props: ViewerProps) {
     }
   });
 
-  // Trigger windowed P0-P2 prefetching (and background Original warming) for any opened artwork
+  // Trigger windowed P0-P2 prefetching (and background Original warming) for any opened artwork,
+  // plus P3 Large warming for adjacent prev/next artworks in the feed.
   createEffect(() => {
     const art = artwork();
     const page = currentPage();
@@ -119,6 +120,21 @@ export function Viewer(props: ViewerProps) {
         currentPage: page,
         tier,
       });
+    }
+
+    const idx = props.artworks.findIndex((a) => a.id === art.id);
+    if (idx >= 0) {
+      const neighbors = [props.artworks[idx + 1], props.artworks[idx - 1]]
+        .filter((n): n is Artwork => Boolean(n?.pages[0]?.large))
+        .map((n) => ({
+          illust_id: n.id,
+          page_index: 0,
+          tier: "large",
+          url: n.pages[0].large,
+        }));
+      if (neighbors.length > 0) {
+        void invoke("prefetch_low_priority", { items: neighbors });
+      }
     }
   });
 

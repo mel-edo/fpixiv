@@ -4,7 +4,10 @@ use crate::models::{
     Artwork, AuthStatus, CacheKey, PageUrls, PaginatedArtworks, PaginatedComments, SearchParams,
     SizeTier, Tag,
 };
-use crate::query::{evaluate_artwork, extract_server_terms, parse_query, LocalFilters, QueryPreset};
+use crate::query::{
+    evaluate_artwork, evaluate_meta_item, extract_server_terms, parse_query, ArtworkFilterMeta,
+    LocalFilters, QueryPreset,
+};
 use crate::AppState;
 
 #[derive(serde::Serialize)]
@@ -236,6 +239,20 @@ pub fn filter_artworks_local(
     Ok(artworks
         .into_iter()
         .filter(|art| evaluate_artwork(&ast, art, &filters))
+        .collect())
+}
+
+#[tauri::command]
+pub fn filter_artwork_ids_local(
+    items: Vec<ArtworkFilterMeta>,
+    query_text: String,
+    filters: LocalFilters,
+) -> Result<Vec<u64>, String> {
+    let ast = parse_query(&query_text).map_err(|e| e.to_string())?;
+    Ok(items
+        .into_iter()
+        .filter(|meta| evaluate_meta_item(&ast, meta, &filters))
+        .map(|meta| meta.id)
         .collect())
 }
 

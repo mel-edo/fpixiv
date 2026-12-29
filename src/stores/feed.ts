@@ -82,12 +82,25 @@ createEffect(() => {
             ? items.filter((a) => !isArtworkBlacklisted(a))
             : items;
 
-        const filtered = await invoke<Artwork[]>("filter_artworks_local", {
-          artworks: afterBlacklist,
+        // Send only lean metadata over IPC and receive matching IDs (~98% smaller payload)
+        const meta = afterBlacklist.map((a) => ({
+          id: a.id,
+          tags: a.tags,
+          width: a.width,
+          height: a.height,
+          page_count: a.page_count,
+          total_bookmarks: a.total_bookmarks,
+          is_ai_generated: a.is_ai_generated,
+        }));
+
+        const matchingIds = await invoke<number[]>("filter_artwork_ids_local", {
+          items: meta,
           queryText: q,
           filters,
         });
         if (runId === filterRunId) {
+          const idSet = new Set(matchingIds);
+          const filtered = afterBlacklist.filter((a) => idSet.has(a.id));
           const sorted =
             sort === "popular_desc"
               ? [...filtered].sort((a, b) => b.total_bookmarks - a.total_bookmarks)
@@ -227,6 +240,18 @@ export async function loadMoreFeed() {
         items: merged,
         nextOffset: page.next_offset,
       });
+
+      // Warm the next 12 medium thumbnails in the background at P3 priority
+      const warmBatch = fresh.slice(0, 12).flatMap((art) => {
+        const p0 = art.pages[0];
+        const url = p0?.medium || p0?.square_medium;
+        if (!url) return [];
+        return [{ illust_id: art.id, page_index: 0, tier: "medium", url }];
+      });
+      if (warmBatch.length > 0) {
+        void invoke("prefetch_low_priority", { items: warmBatch });
+      }
+
       return merged;
     });
     setNextOffset(page.next_offset);

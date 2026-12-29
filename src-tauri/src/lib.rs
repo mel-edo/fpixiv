@@ -89,6 +89,7 @@ pub fn run() {
 
             let cancel_token = CancellationToken::new();
             cache.spawn_eviction_worker(Duration::from_secs(60), cancel_token.clone());
+            cache.spawn_startup_warmup(40);
 
             let proxy = Arc::new(ImageProxy::new(http_client, cache));
             let prefetcher = PrefetchManager::new(Arc::clone(&proxy), DEFAULT_PREFETCH_CONCURRENCY);
@@ -134,6 +135,7 @@ pub fn run() {
             commands::get_illust_comments,
             commands::build_server_query,
             commands::filter_artworks_local,
+            commands::filter_artwork_ids_local,
             commands::list_query_presets,
             commands::save_query_preset,
             commands::delete_query_preset,

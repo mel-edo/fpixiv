@@ -1,9 +1,10 @@
 import { createEffect, createSignal } from "solid-js";
 import type { PageUrls } from "../stores/types";
 import { type SizeTier, buildPximgUrl } from "../utils/pximg";
+import { BoundedSet } from "../utils/lruSet";
 
-// Remembers hi-res URLs already decoded in this session so page switches never re-blur.
-const decodedHiResUrls = new Set<string>();
+// Bounded cache of hi-res URLs already decoded in this session so page switches never re-blur.
+const decodedHiResUrls = new BoundedSet<string>(400);
 
 interface ProgressiveImageProps {
   illustId: number;

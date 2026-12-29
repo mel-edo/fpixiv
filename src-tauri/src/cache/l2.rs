@@ -237,6 +237,43 @@ impl L2Cache {
             }
         });
     }
+
+    /// Asynchronously promotes the `limit` most recently accessed L2 entries into L1 on startup.
+    pub async fn warm_recent_to_l1(&self, l1: &crate::cache::l1::L1Cache, limit: usize) {
+        let rows: Vec<(String, String, String)> = {
+            let db = self.db.lock().expect("sqlite mutex poisoned");
+            let mut stmt = match db.prepare(
+                "SELECT key, file_path, content_type FROM cache_entries ORDER BY last_accessed_at DESC LIMIT ?1",
+            ) {
+                Ok(s) => s,
+                Err(_) => return,
+            };
+            let mapped = stmt.query_map(params![limit as i64], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            });
+            match mapped {
+                Ok(iter) => iter.filter_map(Result::ok).collect(),
+                Err(_) => return,
+            }
+        };
+
+        for (key, rel_path, content_type) in rows {
+            if let Ok(data) = tokio::fs::read(self.blobs_dir.join(rel_path)).await {
+                l1.insert(
+                    key,
+                    CachedImage {
+                        bytes: Bytes::from(data),
+                        content_type,
+                    },
+                )
+                .await;
+            }
+        }
+    }
 }
 
 fn now_nanos() -> i64 {
