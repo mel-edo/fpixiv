@@ -59,6 +59,7 @@ export function Viewer(props: ViewerProps) {
   let stageRef: HTMLDivElement | undefined;
   let scrollRef: HTMLDivElement | undefined;
   let hScrollRef: HTMLDivElement | undefined;
+  let slideRefs: (HTMLDivElement | undefined)[] = [];
   let syncingFromScroll = false;
 
   const resetZoom = () => {
@@ -85,13 +86,17 @@ export function Viewer(props: ViewerProps) {
     }
   });
 
-  // Sync horizontal multi-page container when currentPage changes via keyboard/PrefetchBar
+  // Sync horizontal multi-page container when currentPage changes via click/keyboard/PrefetchBar
   createEffect(() => {
     const page = currentPage();
     if (hScrollRef && !syncingFromScroll && viewMode() === "single") {
-      const targetLeft = page * hScrollRef.clientWidth;
-      if (Math.abs(hScrollRef.scrollLeft - targetLeft) > 8) {
-        hScrollRef.scrollTo({ left: targetLeft, behavior: "smooth" });
+      const targetSlide = slideRefs[page];
+      if (targetSlide) {
+        targetSlide.scrollIntoView({
+          behavior: "smooth",
+          inline: "center",
+          block: "nearest",
+        });
       }
     }
   });
@@ -491,21 +496,27 @@ export function Viewer(props: ViewerProps) {
                   </Show>
                 }
               >
-                {/* Horizontal left-to-right multi-page carousel */}
+                {/* Horizontal side-by-side multi-page strip (click any adjacent page to focus) */}
                 <div
                   ref={hScrollRef}
                   onScroll={() => {
-                    if (!hScrollRef || hScrollRef.clientWidth === 0) return;
-                    const idx = Math.round(
-                      hScrollRef.scrollLeft / hScrollRef.clientWidth,
-                    );
-                    if (
-                      idx !== currentPage() &&
-                      idx >= 0 &&
-                      idx < artwork().page_count
-                    ) {
+                    if (!hScrollRef) return;
+                    const center = hScrollRef.scrollLeft + hScrollRef.clientWidth / 2;
+                    let closestIdx = currentPage();
+                    let bestDist = Infinity;
+                    for (let i = 0; i < slideRefs.length; i++) {
+                      const el = slideRefs[i];
+                      if (!el) continue;
+                      const elCenter = el.offsetLeft + el.offsetWidth / 2;
+                      const dist = Math.abs(elCenter - center);
+                      if (dist < bestDist) {
+                        bestDist = dist;
+                        closestIdx = i;
+                      }
+                    }
+                    if (closestIdx !== currentPage()) {
                       syncingFromScroll = true;
-                      setCurrentPage(idx);
+                      setCurrentPage(closestIdx);
                       requestAnimationFrame(() => {
                         syncingFromScroll = false;
                       });
@@ -514,21 +525,32 @@ export function Viewer(props: ViewerProps) {
                   onClick={(e) => {
                     if (e.target === e.currentTarget) closeViewer();
                   }}
-                  class="flex h-full w-full overflow-x-auto overflow-y-hidden snap-x snap-mandatory"
+                  class="flex h-full w-full items-center gap-4 overflow-x-auto overflow-y-hidden snap-x snap-mandatory px-[14vw]"
                 >
                   <For each={artwork().pages}>
                     {(pageUrls, idx) => (
                       <div
-                        onClick={(e) => {
-                          if (e.target === e.currentTarget) closeViewer();
+                        ref={(el) => {
+                          slideRefs[idx()] = el;
                         }}
-                        class="flex h-full w-full shrink-0 snap-center items-center justify-center px-12"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (idx() !== currentPage()) {
+                            setCurrentPage(idx());
+                          }
+                        }}
+                        class="flex h-[calc(100vh-4.5rem)] shrink-0 snap-center items-center justify-center transition-opacity duration-150"
+                        classList={{
+                          "opacity-100": idx() === currentPage(),
+                          "opacity-55 hover:opacity-90 cursor-pointer":
+                            idx() !== currentPage(),
+                        }}
                       >
                         <Show
                           when={Math.abs(idx() - currentPage()) <= 3}
                           fallback={
                             <div
-                              class="max-h-[calc(100vh-3.5rem)] w-full max-w-3xl bg-neutral-900/40 rounded"
+                              class="h-full bg-neutral-900/40 rounded"
                               style={{
                                 "aspect-ratio": `${artwork().width} / ${Math.max(1, artwork().height)}`,
                               }}
@@ -541,7 +563,7 @@ export function Viewer(props: ViewerProps) {
                             urls={pageUrls}
                             targetTier={viewerQuality()}
                             alt={`${artwork().title} p${idx() + 1}`}
-                            class="max-h-[calc(100vh-3.5rem)] max-w-full object-contain select-none"
+                            class="max-h-[calc(100vh-4.5rem)] max-w-[78vw] object-contain select-none rounded"
                           />
                         </Show>
                       </div>
