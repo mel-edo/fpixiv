@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
+import type { Tag } from "../stores/types";
 import {
   addBlacklistedTag,
   blacklistedTags,
@@ -28,7 +29,48 @@ export function SettingsModal(props: SettingsModalProps) {
   const [l2MaxGiB, setL2MaxGiB] = createSignal(5);
   const [statusMsg, setStatusMsg] = createSignal<string | null>(null);
   const [newBlacklistTag, setNewBlacklistTag] = createSignal("");
+  const [tagSuggestions, setTagSuggestions] = createSignal<Tag[]>([]);
+  const [suggestionIdx, setSuggestionIdx] = createSignal(-1);
+  const [suggestionsOpen, setSuggestionsOpen] = createSignal(false);
   const [showNerd, setShowNerd] = createSignal(false);
+
+  let acTimer: ReturnType<typeof setTimeout> | undefined;
+  let acRunId = 0;
+
+  createEffect(() => {
+    const raw = newBlacklistTag().trim();
+    if (acTimer !== undefined) clearTimeout(acTimer);
+
+    const hasNonAscii = /[^\x00-\x7F]/.test(raw);
+    if (!props.open || !raw || (!hasNonAscii && raw.length < 2)) {
+      setTagSuggestions([]);
+      setSuggestionsOpen(false);
+      return;
+    }
+
+    const runId = ++acRunId;
+    acTimer = setTimeout(() => {
+      void (async () => {
+        try {
+          const tags = await invoke<Tag[]>("autocomplete_tags", { word: raw });
+          if (runId === acRunId) {
+            setTagSuggestions(tags.slice(0, 8));
+            setSuggestionIdx(-1);
+            setSuggestionsOpen(tags.length > 0);
+          }
+        } catch {
+          if (runId === acRunId) {
+            setTagSuggestions([]);
+            setSuggestionsOpen(false);
+          }
+        }
+      })();
+    }, 180);
+
+    onCleanup(() => {
+      if (acTimer !== undefined) clearTimeout(acTimer);
+    });
+  });
 
   const loadSettings = async () => {
     try {
@@ -85,6 +127,34 @@ export function SettingsModal(props: SettingsModalProps) {
     if (!val) return;
     addBlacklistedTag(val);
     setNewBlacklistTag("");
+    setTagSuggestions([]);
+    setSuggestionsOpen(false);
+  };
+
+  const applyBlacklistSuggestion = (tag: Tag) => {
+    addBlacklistedTag(tag.name);
+    setNewBlacklistTag("");
+    setTagSuggestions([]);
+    setSuggestionsOpen(false);
+  };
+
+  const handleBlacklistKeyDown = (e: KeyboardEvent) => {
+    if (!suggestionsOpen() || tagSuggestions().length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setSuggestionIdx((i) => (i + 1) % tagSuggestions().length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setSuggestionIdx((i) =>
+        i <= 0 ? tagSuggestions().length - 1 : i - 1,
+      );
+    } else if (e.key === "Enter" && suggestionIdx() >= 0) {
+      e.preventDefault();
+      applyBlacklistSuggestion(tagSuggestions()[suggestionIdx()]);
+    } else if (e.key === "Escape") {
+      e.stopPropagation();
+      setSuggestionsOpen(false);
+    }
   };
 
   return (
@@ -155,14 +225,50 @@ export function SettingsModal(props: SettingsModalProps) {
               </p>
             </div>
 
-            <form onSubmit={handleAddBlacklist} class="flex gap-2">
-              <input
-                type="text"
-                value={newBlacklistTag()}
-                onInput={(e) => setNewBlacklistTag(e.currentTarget.value)}
-                placeholder="e.g. gore, ai_generated, R-18G"
-                class="flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:border-sky-500 focus:outline-none"
-              />
+            <form onSubmit={handleAddBlacklist} class="relative flex gap-2">
+              <div class="relative flex-1">
+                <input
+                  type="text"
+                  value={newBlacklistTag()}
+                  onInput={(e) => setNewBlacklistTag(e.currentTarget.value)}
+                  onKeyDown={handleBlacklistKeyDown}
+                  onBlur={() => setTimeout(() => setSuggestionsOpen(false), 150)}
+                  placeholder="e.g. gore, ai_generated, R-18G"
+                  class="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:border-sky-500 focus:outline-none"
+                />
+
+                <Show when={suggestionsOpen() && tagSuggestions().length > 0}>
+                  <div class="absolute left-0 right-0 top-full z-50 mt-1 max-h-48 overflow-y-auto rounded-lg border border-neutral-700 bg-neutral-900 shadow-2xl">
+                    <For each={tagSuggestions()}>
+                      {(tag, idx) => (
+                        <button
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            applyBlacklistSuggestion(tag);
+                          }}
+                          class="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs transition-colors"
+                          classList={{
+                            "bg-sky-500/20 text-white":
+                              suggestionIdx() === idx(),
+                            "text-neutral-200 hover:bg-neutral-800":
+                              suggestionIdx() !== idx(),
+                          }}
+                        >
+                          <span class="font-medium text-sky-300">
+                            #{tag.name}
+                          </span>
+                          <Show when={tag.translated_name}>
+                            <span class="text-neutral-400">
+                              {tag.translated_name}
+                            </span>
+                          </Show>
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </div>
               <button
                 type="submit"
                 class="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-400"

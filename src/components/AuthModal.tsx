@@ -35,14 +35,17 @@ export function AuthModal(props: AuthModalProps) {
     onCleanup(() => window.removeEventListener("keydown", onKeyDown));
   });
 
-  // Auto-close modal when authentication succeeds (deep-link, PKCE, or manual)
+  // Auto-close modal only when authentication transitions from false -> true while open
+  let prevAuthenticated = authStatus().is_authenticated;
   createEffect(() => {
-    if (props.open && authStatus().is_authenticated) {
+    const isAuth = authStatus().is_authenticated;
+    if (props.open && isAuth && !prevAuthenticated) {
       setPkceStarted(false);
       setCodeOrUrl("");
       setTestSuccess(null);
       props.onClose();
     }
+    prevAuthenticated = isAuth;
   });
 
   const handleOpenBrowser = async () => {
@@ -120,6 +123,20 @@ export function AuthModal(props: AuthModalProps) {
             this app. Tokens are stored in your OS keychain via{" "}
             <code class="text-neutral-200 font-mono">keyring</code>.
           </p>
+
+          <Show when={authStatus().is_authenticated}>
+            <div class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+              Connected as{" "}
+              <span class="font-semibold">
+                {authStatus().user_name ?? "Pixiv User"}
+              </span>
+              <Show when={authStatus().user_id}>
+                <span class="ml-1 text-emerald-400/80">
+                  (ID {authStatus().user_id})
+                </span>
+              </Show>
+            </div>
+          </Show>
 
           {/* Primary: External Browser OAuth PKCE */}
           <div class="rounded-lg border border-neutral-800 bg-neutral-950/60 p-3.5 space-y-3">
