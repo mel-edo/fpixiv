@@ -23,7 +23,7 @@ import {
   setRankingMode,
   toggleBookmark,
 } from "./stores/feed";
-import { loadPresets, queryText } from "./stores/query";
+import { loadPresets, queryText, setQueryError, setQueryText } from "./stores/query";
 import {
   type HistoryRange,
   clearViewHistory,
@@ -107,7 +107,13 @@ export function App() {
                 {(tab) => (
                   <button
                     type="button"
-                    onClick={() => void loadFeed(tab.id)}
+                    onClick={() => {
+                      if (tab.id === "recommended") {
+                        setQueryText("");
+                        setQueryError(null);
+                      }
+                      void loadFeed(tab.id);
+                    }}
                     class="rounded-md px-3 py-1 text-xs font-medium transition-colors"
                     classList={{
                       "bg-sky-500 text-white":
