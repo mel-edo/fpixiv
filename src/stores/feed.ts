@@ -16,37 +16,46 @@ const [feedLoadingMore, setFeedLoadingMore] = createSignal(false);
 const [feedError, setFeedError] = createSignal<string | null>(null);
 
 let filterRunId = 0;
+let filterTimer: ReturnType<typeof setTimeout> | undefined;
 
-// Re-run instant local AST + LocalFilters whenever rawArtworks, queryText, or localFilters change.
+// Debounce local AST filtering when typing in the query bar so the grid never flickers per keystroke.
 createEffect(() => {
   const items = rawArtworks();
   const q = queryText();
   const filters = localFilters();
-  const runId = ++filterRunId;
+
+  if (filterTimer !== undefined) {
+    clearTimeout(filterTimer);
+  }
 
   if (items.length === 0) {
     setFilteredArtworks([]);
     return;
   }
 
-  void (async () => {
-    try {
-      const filtered = await invoke<Artwork[]>("filter_artworks_local", {
-        artworks: items,
-        queryText: q,
-        filters,
-      });
-      if (runId === filterRunId) {
-        setFilteredArtworks(filtered);
-        setQueryError(null);
+  const runFilter = () => {
+    const runId = ++filterRunId;
+    void (async () => {
+      try {
+        const filtered = await invoke<Artwork[]>("filter_artworks_local", {
+          artworks: items,
+          queryText: q,
+          filters,
+        });
+        if (runId === filterRunId) {
+          setFilteredArtworks(filtered);
+          setQueryError(null);
+        }
+      } catch (err) {
+        if (runId === filterRunId) {
+          // While user is mid-typing (e.g. "(cat"), keep existing items without flickering
+          setQueryError(String(err));
+        }
       }
-    } catch (err) {
-      if (runId === filterRunId) {
-        setQueryError(String(err));
-        setFilteredArtworks(items);
-      }
-    }
-  })();
+    })();
+  };
+
+  filterTimer = setTimeout(runFilter, 180);
 });
 
 async function fetchPage(offset: string | null): Promise<PaginatedArtworks> {

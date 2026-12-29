@@ -79,7 +79,7 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
       src={displaySrc()}
       alt={props.alt}
       draggable={false}
-      class={props.class}
+      class={`${props.class ?? ""} transition-[filter] duration-200 ease-out ${upgraded() ? "blur-0" : "blur-[2px]"}`}
       style={props.style}
       data-upgraded={upgraded() ? "true" : "false"}
     />

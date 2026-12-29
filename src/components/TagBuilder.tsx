@@ -1,4 +1,5 @@
-import { For, Show, createSignal } from "solid-js";
+import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
 import {
   appendTagToQuery,
   deletePreset,
@@ -10,7 +11,12 @@ import {
   setLocalFilters,
   setQueryText,
 } from "../stores/query";
-import type { AspectFilter, PageFilter, SafetyFilter } from "../stores/types";
+import type {
+  AspectFilter,
+  PageFilter,
+  SafetyFilter,
+  Tag,
+} from "../stores/types";
 
 interface TagBuilderProps {
   onSearch: (query: string) => void;
@@ -19,9 +25,89 @@ interface TagBuilderProps {
 export function TagBuilder(props: TagBuilderProps) {
   const [presetName, setPresetName] = createSignal("");
   const [showFilters, setShowFilters] = createSignal(false);
+  const [suggestions, setSuggestions] = createSignal<Tag[]>([]);
+  const [activeIdx, setActiveIdx] = createSignal(-1);
+  const [dropdownOpen, setDropdownOpen] = createSignal(false);
+
+  let acTimer: ReturnType<typeof setTimeout> | undefined;
+  let acRunId = 0;
+
+  // Extract the last token being typed (preserving any '-' or '(' prefix)
+  const extractActiveToken = (raw: string): { prefix: string; term: string } => {
+    const match = raw.match(/(^|[\s(])(-?)([^\s()"]+)$/);
+    if (!match) return { prefix: "", term: "" };
+    return { prefix: match[2] ?? "", term: match[3] ?? "" };
+  };
+
+  createEffect(() => {
+    const raw = queryText();
+    if (acTimer !== undefined) clearTimeout(acTimer);
+
+    const { term } = extractActiveToken(raw);
+    const isOperator = term === "AND" || term === "OR" || term === "NOT";
+    const hasNonAscii = /[^\x00-\x7F]/.test(term);
+
+    if (!term || isOperator || (!hasNonAscii && term.length < 2)) {
+      setSuggestions([]);
+      setDropdownOpen(false);
+      return;
+    }
+
+    const runId = ++acRunId;
+    acTimer = setTimeout(() => {
+      void (async () => {
+        try {
+          const tags = await invoke<Tag[]>("autocomplete_tags", { word: term });
+          if (runId === acRunId) {
+            setSuggestions(tags.slice(0, 10));
+            setActiveIdx(-1);
+            setDropdownOpen(tags.length > 0);
+          }
+        } catch {
+          if (runId === acRunId) {
+            setSuggestions([]);
+            setDropdownOpen(false);
+          }
+        }
+      })();
+    }, 180);
+
+    onCleanup(() => {
+      if (acTimer !== undefined) clearTimeout(acTimer);
+    });
+  });
+
+  const applySuggestion = (tag: Tag) => {
+    const raw = queryText();
+    const formatted = tag.name.includes(" ") ? `"${tag.name}"` : tag.name;
+    const replaced = raw.replace(
+      /(^|[\s(])(-?)([^\s()"]+)$/,
+      (_full, lead: string, neg: string) => `${lead}${neg}${formatted} `,
+    );
+    setQueryText(replaced);
+    setDropdownOpen(false);
+    setSuggestions([]);
+  };
+
+  const handleInputKeyDown = (e: KeyboardEvent) => {
+    if (!dropdownOpen() || suggestions().length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveIdx((i) => (i + 1) % suggestions().length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveIdx((i) => (i <= 0 ? suggestions().length - 1 : i - 1));
+    } else if (e.key === "Enter" && activeIdx() >= 0) {
+      e.preventDefault();
+      applySuggestion(suggestions()[activeIdx()]);
+    } else if (e.key === "Escape") {
+      setDropdownOpen(false);
+    }
+  };
 
   const handleSubmit = (e: Event) => {
     e.preventDefault();
+    setDropdownOpen(false);
     props.onSearch(queryText());
   };
 
@@ -41,9 +127,38 @@ export function TagBuilder(props: TagBuilderProps) {
             type="text"
             value={queryText()}
             onInput={(e) => setQueryText(e.currentTarget.value)}
+            onKeyDown={handleInputKeyDown}
+            onBlur={() => setTimeout(() => setDropdownOpen(false), 150)}
             placeholder='Boolean tags: landscape (cat OR fox) -ai_generated'
             class="w-full rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-2 text-sm text-white placeholder-neutral-500 focus:border-sky-500 focus:outline-none font-mono"
           />
+
+          <Show when={dropdownOpen() && suggestions().length > 0}>
+            <div class="absolute left-0 right-0 top-full z-50 mt-1 max-h-64 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900 shadow-2xl">
+              <For each={suggestions()}>
+                {(tag, idx) => (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applySuggestion(tag);
+                    }}
+                    class="flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors"
+                    classList={{
+                      "bg-sky-500/20 text-white": activeIdx() === idx(),
+                      "text-neutral-200 hover:bg-neutral-800":
+                        activeIdx() !== idx(),
+                    }}
+                  >
+                    <span class="font-medium text-sky-300">#{tag.name}</span>
+                    <Show when={tag.translated_name}>
+                      <span class="text-neutral-400">{tag.translated_name}</span>
+                    </Show>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
         </div>
 
         <button

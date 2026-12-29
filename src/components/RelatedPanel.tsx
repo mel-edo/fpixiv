@@ -6,7 +6,8 @@ import { buildPximgUrl } from "../utils/pximg";
 interface RelatedPanelProps {
   illustId: number;
   onSelectArtwork: (artwork: Artwork) => void;
-  onClose: () => void;
+  onClose?: () => void;
+  inline?: boolean;
 }
 
 export function RelatedPanel(props: RelatedPanelProps) {
@@ -57,26 +58,54 @@ export function RelatedPanel(props: RelatedPanelProps) {
   });
 
   return (
-    <aside class="w-80 shrink-0 flex flex-col border-l border-neutral-800 bg-neutral-900/90 text-xs">
-      <div class="flex items-center justify-between border-b border-neutral-800 px-4 py-3">
-        <h3 class="font-semibold text-white">Related Artworks</h3>
-        <button
-          type="button"
-          onClick={props.onClose}
-          class="text-neutral-400 hover:text-white px-1.5 py-0.5 rounded"
-        >
-          ×
-        </button>
+    <aside
+      class={
+        props.inline
+          ? "w-full border-t border-neutral-800/80 bg-neutral-950 px-6 py-6 text-xs"
+          : "w-80 shrink-0 flex flex-col border-l border-neutral-800 bg-neutral-900/90 text-xs"
+      }
+    >
+      <div
+        class={
+          props.inline
+            ? "mx-auto max-w-6xl mb-4 flex items-center justify-between"
+            : "flex items-center justify-between border-b border-neutral-800 px-4 py-3"
+        }
+      >
+        <h3 class={props.inline ? "text-sm font-semibold text-white" : "font-semibold text-white"}>
+          Related Artworks
+        </h3>
+        <Show when={!props.inline && props.onClose}>
+          <button
+            type="button"
+            onClick={() => props.onClose?.()}
+            class="text-neutral-400 hover:text-white px-1.5 py-0.5 rounded"
+          >
+            ×
+          </button>
+        </Show>
       </div>
 
-      <div class="flex-1 overflow-y-auto p-3 space-y-3">
+      <div
+        class={
+          props.inline
+            ? "mx-auto max-w-6xl space-y-4"
+            : "flex-1 overflow-y-auto p-3 space-y-3"
+        }
+      >
         <Show when={error()}>
           <div class="rounded border border-red-500/30 bg-red-500/10 p-2 text-red-300">
             {error()}
           </div>
         </Show>
 
-        <div class="grid grid-cols-2 gap-2">
+        <div
+          class={
+            props.inline
+              ? "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3"
+              : "grid grid-cols-2 gap-2"
+          }
+        >
           <For each={items()}>
             {(art) => {
               const p0 = art.pages[0];

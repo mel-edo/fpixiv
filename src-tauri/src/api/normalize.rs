@@ -79,6 +79,11 @@ pub struct RawCommentsResponse {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct RawAutocompleteResponse {
+    pub tags: Vec<RawTag>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct RawComment {
     pub id: u64,
     pub comment: String,

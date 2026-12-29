@@ -27,14 +27,18 @@ interface PositionedCard {
 
 const GAP = 12;
 const PADDING = 16;
-const OVERSCAN_PX = 700;
+const OVERSCAN_PX = 1000;
+const SCROLL_BUCKET_PX = 120;
+
+// Track already-decoded artwork IDs so re-entering cards appear instantly without re-fading.
+const decodedCardIds = new Set<number>();
 
 export function VirtualGrid(props: VirtualGridProps) {
   let containerRef: HTMLDivElement | undefined;
 
   const [containerWidth, setContainerWidth] = createSignal(1200);
   const [viewportHeight, setViewportHeight] = createSignal(800);
-  const [scrollTop, setScrollTop] = createSignal(0);
+  const [scrollBucket, setScrollBucket] = createSignal(0);
 
   let rafId: number | null = null;
   let loadMoreTriggeredForCount = -1;
@@ -97,8 +101,8 @@ export function VirtualGrid(props: VirtualGridProps) {
   });
 
   const visibleCards = createMemo(() => {
-    const top = scrollTop() - OVERSCAN_PX;
-    const bottom = scrollTop() + viewportHeight() + OVERSCAN_PX;
+    const top = scrollBucket() - OVERSCAN_PX;
+    const bottom = scrollBucket() + viewportHeight() + OVERSCAN_PX;
     return layout().positioned.filter(
       (item) => item.y + item.height >= top && item.y <= bottom,
     );
@@ -110,7 +114,10 @@ export function VirtualGrid(props: VirtualGridProps) {
       rafId = null;
       if (!containerRef) return;
       const st = containerRef.scrollTop;
-      setScrollTop(st);
+      const bucket = Math.floor(st / SCROLL_BUCKET_PX) * SCROLL_BUCKET_PX;
+      if (bucket !== scrollBucket()) {
+        setScrollBucket(bucket);
+      }
 
       const total = layout().totalHeight;
       const vh = containerRef.clientHeight;
@@ -163,7 +170,9 @@ interface GridCardProps {
 }
 
 function GridCard(props: GridCardProps) {
-  const [decoded, setDecoded] = createSignal(false);
+  const [decoded, setDecoded] = createSignal(
+    decodedCardIds.has(props.card.artwork.id),
+  );
 
   const thumbUrl = () => {
     const page0 = props.card.artwork.pages[0];
@@ -178,25 +187,28 @@ function GridCard(props: GridCardProps) {
   };
 
   const handleLoad = (e: Event) => {
+    const markDecoded = () => {
+      decodedCardIds.add(props.card.artwork.id);
+      setDecoded(true);
+    };
+    if (decoded()) return;
     const img = e.currentTarget as HTMLImageElement;
     if (typeof img.decode === "function") {
-      img
-        .decode()
-        .then(() => setDecoded(true))
-        .catch(() => setDecoded(true));
+      img.decode().then(markDecoded).catch(markDecoded);
     } else {
-      setDecoded(true);
+      markDecoded();
     }
   };
 
   return (
     <div
       onClick={() => props.onSelect(props.card.artwork)}
-      class="group absolute overflow-hidden rounded-lg bg-neutral-900 border border-neutral-800/70 cursor-pointer will-change-transform"
+      class="group absolute overflow-hidden rounded-lg bg-neutral-900 border border-neutral-800/70 cursor-pointer"
       style={{
         transform: `translate3d(${props.card.x}px, ${props.card.y}px, 0)`,
         width: `${props.card.width}px`,
         height: `${props.card.height}px`,
+        contain: "layout style paint",
       }}
     >
       <img
@@ -219,7 +231,7 @@ function GridCard(props: GridCardProps) {
           </span>
         </Show>
         <Show when={props.card.artwork.page_count > 1}>
-          <span class="rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs">
+          <span class="rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
             {props.card.artwork.page_count}P
           </span>
         </Show>

@@ -9,10 +9,12 @@ use std::time::Duration;
 use crate::error::{AppError, AppResult};
 use crate::models::{
     Artwork, AuthStatus, PaginatedArtworks, PaginatedComments, SearchParams, SearchSort,
-    SearchTarget,
+    SearchTarget, Tag,
 };
 use auth::{AuthManager, APP_API_USER_AGENT};
-use normalize::{RawCommentsResponse, RawIllustDetailResponse, RawIllustsResponse};
+use normalize::{
+    RawAutocompleteResponse, RawCommentsResponse, RawIllustDetailResponse, RawIllustsResponse,
+};
 
 const APP_API_BASE: &str = "https://app-api.pixiv.net";
 
@@ -64,6 +66,29 @@ impl PixivClient {
 
         let raw: RawIllustsResponse = self.get_app_api("/v1/search/illust", &query).await?;
         Ok(raw.into())
+    }
+
+    /// Autocompletes Pixiv tags (returns Japanese tag names alongside English translations).
+    pub async fn autocomplete_tags(&self, word: &str) -> AppResult<Vec<Tag>> {
+        let trimmed = word.trim();
+        if trimmed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let query = [
+            ("word", trimmed.to_owned()),
+            ("merge_plain_keyword_results", "true".to_owned()),
+        ];
+        let raw: RawAutocompleteResponse = self
+            .get_app_api("/v1/search/autocomplete", &query)
+            .await?;
+        Ok(raw
+            .tags
+            .into_iter()
+            .map(|t| Tag {
+                name: t.name,
+                translated_name: t.translated_name,
+            })
+            .collect())
     }
 
     pub async fn get_recommended_illusts(

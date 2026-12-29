@@ -57,6 +57,7 @@ export function Viewer(props: ViewerProps) {
   let panStartX = 0;
   let panStartY = 0;
   let stageRef: HTMLDivElement | undefined;
+  let scrollRef: HTMLDivElement | undefined;
 
   const resetZoom = () => {
     setScale(1);
@@ -69,6 +70,14 @@ export function Viewer(props: ViewerProps) {
     artwork().id;
     currentPage();
     resetZoom();
+  });
+
+  // Scroll back to top when opening a new artwork (e.g. from Related Artworks)
+  createEffect(() => {
+    artwork().id;
+    if (scrollRef) {
+      scrollRef.scrollTop = 0;
+    }
   });
 
   // Trigger windowed P0-P2 prefetching around the active page
@@ -208,6 +217,8 @@ export function Viewer(props: ViewerProps) {
 
   const handleWheel = (e: WheelEvent) => {
     if (viewMode() !== "single" || !stageRef) return;
+    // Allow normal mouse-wheel scrolling down to Related Artworks when at 1x zoom (unless Ctrl is held).
+    if (!e.ctrlKey && scale() <= 1) return;
     e.preventDefault();
 
     const rect = stageRef.getBoundingClientRect();
@@ -256,7 +267,7 @@ export function Viewer(props: ViewerProps) {
   };
 
   return (
-    <div class="fixed inset-0 z-40 flex flex-col bg-neutral-950 text-neutral-100">
+    <div class="fixed inset-0 z-40 flex flex-col bg-neutral-950 text-neutral-100 animate-viewer-enter">
       {/* Top Toolbar (hidden in Zen Mode) */}
       <Show when={!zenMode()}>
         <header class="flex h-12 shrink-0 items-center justify-between border-b border-neutral-800/80 bg-neutral-900/80 px-4 backdrop-blur-md">
@@ -383,100 +394,111 @@ export function Viewer(props: ViewerProps) {
 
       {/* Main Viewer Body */}
       <div class="relative flex flex-1 min-h-0 overflow-hidden">
-        {/* Image Stage */}
-        <Show
-          when={viewMode() === "single"}
-          fallback={
-            <div class="flex-1 overflow-y-auto px-4 py-6 space-y-4">
-              <For each={artwork().pages}>
-                {(pageUrls, idx) => (
+        {/* Scrollable Stage + Related Artworks Below */}
+        <div ref={scrollRef} class="flex-1 overflow-y-auto overflow-x-hidden bg-neutral-950">
+          <Show
+            when={viewMode() === "single"}
+            fallback={
+              <div class="px-4 py-6 space-y-4">
+                <For each={artwork().pages}>
+                  {(pageUrls, idx) => (
+                    <div
+                      class="mx-auto max-w-4xl overflow-hidden rounded-lg bg-neutral-900"
+                      style={{
+                        "aspect-ratio": `${artwork().width} / ${Math.max(1, artwork().height)}`,
+                      }}
+                    >
+                      <ProgressiveImage
+                        illustId={artwork().id}
+                        page={idx()}
+                        urls={pageUrls}
+                        targetTier={viewerQuality()}
+                        alt={`${artwork().title} p${idx() + 1}`}
+                        class="h-full w-full object-contain"
+                      />
+                    </div>
+                  )}
+                </For>
+              </div>
+            }
+          >
+            <div
+              ref={stageRef}
+              onWheel={handleWheel}
+              onDblClick={toggleFitZoom}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              class="relative flex h-[calc(100vh-3rem)] items-center justify-center overflow-hidden bg-neutral-950"
+              classList={{
+                "cursor-grab": scale() > 1 && !dragging(),
+                "cursor-grabbing": dragging(),
+              }}
+            >
+              <Show when={currentPageUrls()}>
+                {(urls) => (
                   <div
-                    class="mx-auto max-w-4xl overflow-hidden rounded-lg bg-neutral-900"
+                    class="flex items-center justify-center will-change-transform"
                     style={{
+                      transform: `translate3d(${panX()}px, ${panY()}px, 0) scale(${scale()})`,
+                      "max-width": "100%",
+                      "max-height": "100%",
                       "aspect-ratio": `${artwork().width} / ${Math.max(1, artwork().height)}`,
                     }}
                   >
                     <ProgressiveImage
                       illustId={artwork().id}
-                      page={idx()}
-                      urls={pageUrls}
+                      page={currentPage()}
+                      urls={urls()}
                       targetTier={viewerQuality()}
-                      alt={`${artwork().title} p${idx() + 1}`}
-                      class="h-full w-full object-contain"
+                      alt={artwork().title}
+                      class="max-h-[calc(100vh-3.5rem)] max-w-full object-contain select-none"
                     />
                   </div>
                 )}
-              </For>
-            </div>
-          }
-        >
-          <div
-            ref={stageRef}
-            onWheel={handleWheel}
-            onDblClick={toggleFitZoom}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            class="relative flex-1 flex items-center justify-center overflow-hidden bg-neutral-950"
-            classList={{
-              "cursor-grab": scale() > 1 && !dragging(),
-              "cursor-grabbing": dragging(),
-            }}
-          >
-            <Show when={currentPageUrls()}>
-              {(urls) => (
-                <div
-                  class="flex items-center justify-center will-change-transform"
-                  style={{
-                    transform: `translate3d(${panX()}px, ${panY()}px, 0) scale(${scale()})`,
-                    "max-width": "100%",
-                    "max-height": "100%",
-                    "aspect-ratio": `${artwork().width} / ${Math.max(1, artwork().height)}`,
-                  }}
-                >
-                  <ProgressiveImage
+              </Show>
+
+              {/* Left / Right clickable zones */}
+              <button
+                type="button"
+                onClick={goPrev}
+                class="absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-3 text-white opacity-0 hover:opacity-100 transition-opacity"
+                title="Previous (Left / A)"
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                onClick={goNext}
+                class="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-3 text-white opacity-0 hover:opacity-100 transition-opacity"
+                title="Next (Right / D)"
+              >
+                ›
+              </button>
+
+              <Show when={!zenMode() && artwork().page_count > 1}>
+                <div class="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2">
+                  <PrefetchBar
                     illustId={artwork().id}
-                    page={currentPage()}
-                    urls={urls()}
-                    targetTier={viewerQuality()}
-                    alt={artwork().title}
-                    class="max-h-[calc(100vh-3.5rem)] max-w-full object-contain select-none"
+                    pageCount={artwork().page_count}
+                    currentPage={currentPage()}
+                    tier={viewerQuality()}
+                    onSelectPage={(p) => setCurrentPage(p)}
                   />
                 </div>
-              )}
-            </Show>
+              </Show>
+            </div>
+          </Show>
 
-            {/* Left / Right clickable zones */}
-            <button
-              type="button"
-              onClick={goPrev}
-              class="absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-3 text-white opacity-0 hover:opacity-100 transition-opacity"
-              title="Previous (Left / A)"
-            >
-              ‹
-            </button>
-            <button
-              type="button"
-              onClick={goNext}
-              class="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-3 text-white opacity-0 hover:opacity-100 transition-opacity"
-              title="Next (Right / D)"
-            >
-              ›
-            </button>
-
-            <Show when={!zenMode() && artwork().page_count > 1}>
-              <div class="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2">
-                <PrefetchBar
-                  illustId={artwork().id}
-                  pageCount={artwork().page_count}
-                  currentPage={currentPage()}
-                  tier={viewerQuality()}
-                  onSelectPage={(p) => setCurrentPage(p)}
-                />
-              </div>
-            </Show>
-          </div>
-        </Show>
+          {/* Inline Related Artworks Section (scroll down to view, just like Pixiv) */}
+          <Show when={!zenMode()}>
+            <RelatedPanel
+              illustId={artwork().id}
+              onSelectArtwork={(rel) => openArtwork(rel, 0, true)}
+              inline={true}
+            />
+          </Show>
+        </div>
 
         {/* Collapsible Metadata Sidebar */}
         <Show when={!zenMode() && showMetadata()}>

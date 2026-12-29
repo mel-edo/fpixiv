@@ -2,7 +2,7 @@ use tauri::State;
 
 use crate::models::{
     Artwork, AuthStatus, CacheKey, PageUrls, PaginatedArtworks, PaginatedComments, SearchParams,
-    SizeTier,
+    SizeTier, Tag,
 };
 use crate::query::{evaluate_artwork, extract_server_terms, parse_query, LocalFilters, QueryPreset};
 use crate::AppState;
@@ -115,6 +115,18 @@ pub async fn search_illusts(
     state
         .pixiv
         .search_illusts(params)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn autocomplete_tags(
+    state: State<'_, AppState>,
+    word: String,
+) -> Result<Vec<Tag>, String> {
+    state
+        .pixiv
+        .autocomplete_tags(&word)
         .await
         .map_err(|e| e.to_string())
 }

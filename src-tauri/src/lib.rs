@@ -124,6 +124,7 @@ pub fn run() {
             commands::start_browser_pkce_login,
             commands::complete_browser_pkce_login,
             commands::search_illusts,
+            commands::autocomplete_tags,
             commands::get_recommended_illusts,
             commands::get_ranking_illusts,
             commands::get_user_bookmarks,
