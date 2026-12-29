@@ -19,6 +19,18 @@ pub enum AppError {
 
     #[error("Singleflight leader cancelled before completion")]
     SingleflightCancelled,
+
+    #[error("Authentication required: {0}")]
+    AuthRequired(String),
+
+    #[error("Authentication failed: {0}")]
+    AuthFailed(String),
+
+    #[error("Keyring error: {0}")]
+    Keyring(String),
+
+    #[error("Pixiv API error ({status}): {message}")]
+    ApiError { status: u16, message: String },
 }
 
 pub type AppResult<T> = Result<T, AppError>;

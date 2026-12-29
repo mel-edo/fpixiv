@@ -12,12 +12,14 @@ use std::time::Duration;
 use tauri::Manager;
 use tokio_util::sync::CancellationToken;
 
+use api::PixivClient;
 use cache::TwoTierCache;
 use proxy::client::build_http_client;
 use proxy::{handle_pximg_request, ImageProxy};
 
 pub struct AppState {
     pub proxy: Arc<ImageProxy>,
+    pub pixiv: Arc<PixivClient>,
     pub cancel_token: CancellationToken,
 }
 
@@ -31,6 +33,7 @@ pub fn run() {
         .init();
 
     let http_client = build_http_client().expect("failed to build reqwest HTTP/2 client");
+    let pixiv_client = Arc::new(PixivClient::new(http_client.clone()));
 
     tauri::Builder::default()
         .setup(move |app| {
@@ -49,6 +52,7 @@ pub fn run() {
             let proxy = Arc::new(ImageProxy::new(http_client, cache));
             app.manage(AppState {
                 proxy,
+                pixiv: pixiv_client,
                 cancel_token,
             });
 
@@ -61,7 +65,21 @@ pub fn run() {
                 responder.respond(response);
             });
         })
-        .invoke_handler(tauri::generate_handler![commands::get_cache_stats])
+        .invoke_handler(tauri::generate_handler![
+            commands::get_cache_stats,
+            commands::save_credentials,
+            commands::get_auth_status,
+            commands::clear_credentials,
+            commands::test_connection,
+            commands::search_illusts,
+            commands::get_recommended_illusts,
+            commands::get_ranking_illusts,
+            commands::get_user_bookmarks,
+            commands::get_illust_detail,
+            commands::get_related_illusts,
+            commands::set_bookmark,
+            commands::get_illust_comments,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

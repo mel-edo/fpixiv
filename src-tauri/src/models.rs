@@ -109,3 +109,59 @@ pub struct CachedImage {
     pub bytes: bytes::Bytes,
     pub content_type: String,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Comment {
+    pub id: u64,
+    pub comment: String,
+    pub date: String,
+    pub user_id: u64,
+    pub user_name: String,
+    pub user_avatar_url: String,
+    pub has_replies: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaginatedArtworks {
+    pub items: Vec<Artwork>,
+    pub next_offset: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaginatedComments {
+    pub items: Vec<Comment>,
+    pub next_offset: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthStatus {
+    pub has_refresh_token: bool,
+    pub has_phpsessid: bool,
+    pub is_authenticated: bool,
+    pub user_id: Option<u64>,
+    pub user_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchTarget {
+    PartialMatchForTags,
+    ExactMatchForTags,
+    TitleAndCaption,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchSort {
+    DateDesc,
+    DateAsc,
+    PopularDesc,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchParams {
+    pub word: String,
+    pub search_target: Option<SearchTarget>,
+    pub sort: Option<SearchSort>,
+    pub offset: Option<String>,
+}

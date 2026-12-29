@@ -1,0 +1,282 @@
+use chrono::Utc;
+use keyring::Entry;
+use md5::{Digest, Md5};
+use reqwest::Client;
+use serde::Deserialize;
+use std::time::{Duration, Instant};
+use tokio::sync::{Mutex, RwLock};
+use tracing::debug;
+
+use crate::error::{AppError, AppResult};
+use crate::models::AuthStatus;
+
+const KEYRING_SERVICE: &str = "fpixiv";
+const KEY_REFRESH_TOKEN: &str = "pixiv_oauth_refresh_token";
+const KEY_PHPSESSID: &str = "pixiv_phpsessid";
+
+// Standard Pixiv Android App OAuth client credentials & hash secret.
+const PIXIV_CLIENT_ID: &str = "MOBrBDS8blbauoSck0ZfDbtuzpyT";
+const PIXIV_CLIENT_SECRET: &str = "lsACyCD94FhDUtGTXi3QzcFE2uU1hqtDaKeqrdwj";
+const PIXIV_HASH_SECRET: &str = "28c1fdd170a5204386cb1313c7077b34f83e4aaf4aa829ce78c231e05b0bae2c";
+const OAUTH_TOKEN_URL: &str = "https://oauth.secure.pixiv.net/auth/token";
+
+pub const APP_API_USER_AGENT: &str = "PixivAndroidApp/5.0.234 (Android 11; Pixel 5)";
+
+#[derive(Debug, Clone)]
+pub struct OAuthSession {
+    pub access_token: String,
+    pub refresh_token: String,
+    pub expires_at: Instant,
+    pub user_id: u64,
+    pub user_name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawOAuthResponse {
+    access_token: String,
+    expires_in: u64,
+    refresh_token: String,
+    user: RawOAuthUser,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawOAuthUser {
+    id: String,
+    name: String,
+}
+
+/// Manages Pixiv credentials in the OS keyring and caches short-lived OAuth access tokens in memory.
+pub struct AuthManager {
+    client: Client,
+    session: RwLock<Option<OAuthSession>>,
+    refresh_lock: Mutex<()>,
+}
+
+impl AuthManager {
+    pub fn new(client: Client) -> Self {
+        Self {
+            client,
+            session: RwLock::new(None),
+            refresh_lock: Mutex::new(()),
+        }
+    }
+
+    /// Saves OAuth refresh token and/or PHPSESSID into the OS keyring.
+    pub async fn save_credentials(
+        &self,
+        refresh_token: Option<String>,
+        phpsessid: Option<String>,
+    ) -> AppResult<()> {
+        if let Some(rt) = refresh_token {
+            let trimmed = rt.trim();
+            if trimmed.is_empty() {
+                delete_secret(KEY_REFRESH_TOKEN)?;
+                *self.session.write().await = None;
+            } else {
+                set_secret(KEY_REFRESH_TOKEN, trimmed)?;
+                // Invalidate cached session so next request uses the new token.
+                *self.session.write().await = None;
+            }
+        }
+
+        if let Some(cookie) = phpsessid {
+            let trimmed = cookie.trim();
+            if trimmed.is_empty() {
+                delete_secret(KEY_PHPSESSID)?;
+            } else {
+                set_secret(KEY_PHPSESSID, trimmed)?;
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Clears all stored credentials from the OS keyring and memory.
+    pub async fn clear_credentials(&self) -> AppResult<()> {
+        delete_secret(KEY_REFRESH_TOKEN)?;
+        delete_secret(KEY_PHPSESSID)?;
+        *self.session.write().await = None;
+        Ok(())
+    }
+
+    pub fn load_refresh_token(&self) -> AppResult<Option<String>> {
+        get_secret(KEY_REFRESH_TOKEN)
+    }
+
+    pub fn load_phpsessid(&self) -> AppResult<Option<String>> {
+        get_secret(KEY_PHPSESSID)
+    }
+
+    pub async fn status(&self) -> AuthStatus {
+        let has_refresh_token = self
+            .load_refresh_token()
+            .ok()
+            .flatten()
+            .is_some();
+        let has_phpsessid = self.load_phpsessid().ok().flatten().is_some();
+
+        let guard = self.session.read().await;
+        match guard.as_ref() {
+            Some(s) => AuthStatus {
+                has_refresh_token,
+                has_phpsessid,
+                is_authenticated: true,
+                user_id: Some(s.user_id),
+                user_name: Some(s.user_name.clone()),
+            },
+            None => AuthStatus {
+                has_refresh_token,
+                has_phpsessid,
+                is_authenticated: false,
+                user_id: None,
+                user_name: None,
+            },
+        }
+    }
+
+    /// Returns a valid OAuth access token, refreshing via the keyring refresh token if needed.
+    pub async fn get_valid_access_token(&self) -> AppResult<String> {
+        {
+            let guard = self.session.read().await;
+            if let Some(sess) = guard.as_ref() {
+                if sess.expires_at > Instant::now() + Duration::from_secs(60) {
+                    return Ok(sess.access_token.clone());
+                }
+            }
+        }
+
+        let _refresh_guard = self.refresh_lock.lock().await;
+
+        // Re-check after acquiring lock in case another task already refreshed.
+        {
+            let guard = self.session.read().await;
+            if let Some(sess) = guard.as_ref() {
+                if sess.expires_at > Instant::now() + Duration::from_secs(60) {
+                    return Ok(sess.access_token.clone());
+                }
+            }
+        }
+
+        let refresh_token = self
+            .load_refresh_token()?
+            .ok_or_else(|| AppError::AuthRequired("No Pixiv OAuth refresh token configured".into()))?;
+
+        let session = self.exchange_refresh_token(&refresh_token).await?;
+        let access_token = session.access_token.clone();
+
+        // Persist rotated refresh token if Pixiv issued a new one.
+        if session.refresh_token != refresh_token {
+            let _ = set_secret(KEY_REFRESH_TOKEN, &session.refresh_token);
+        }
+
+        *self.session.write().await = Some(session);
+        Ok(access_token)
+    }
+
+    /// Returns the authenticated user's ID (refreshing the session if necessary).
+    pub async fn current_user_id(&self) -> AppResult<u64> {
+        let _ = self.get_valid_access_token().await?;
+        let guard = self.session.read().await;
+        guard
+            .as_ref()
+            .map(|s| s.user_id)
+            .ok_or_else(|| AppError::AuthRequired("Session not initialized".into()))
+    }
+
+    async fn exchange_refresh_token(&self, refresh_token: &str) -> AppResult<OAuthSession> {
+        let (client_time, client_hash) = compute_client_auth_headers();
+        debug!("Refreshing Pixiv OAuth access token");
+
+        let form = [
+            ("client_id", PIXIV_CLIENT_ID),
+            ("client_secret", PIXIV_CLIENT_SECRET),
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh_token),
+            ("include_policy", "true"),
+        ];
+
+        let resp = self
+            .client
+            .post(OAUTH_TOKEN_URL)
+            .header("User-Agent", APP_API_USER_AGENT)
+            .header("App-OS", "android")
+            .header("App-OS-Version", "11")
+            .header("App-Version", "5.0.234")
+            .header("X-Client-Time", client_time)
+            .header("X-Client-Hash", client_hash)
+            .form(&form)
+            .send()
+            .await?;
+
+        let status = resp.status();
+        if !status.is_success() {
+            let body = resp.text().await.unwrap_or_default();
+            return Err(AppError::AuthFailed(format!(
+                "OAuth token exchange failed ({status}): {body}"
+            )));
+        }
+
+        let raw: RawOAuthResponse = resp.json().await?;
+        let user_id = raw
+            .user
+            .id
+            .parse::<u64>()
+            .map_err(|_| AppError::AuthFailed("Invalid user id in OAuth response".into()))?;
+
+        Ok(OAuthSession {
+            access_token: raw.access_token,
+            refresh_token: raw.refresh_token,
+            expires_at: Instant::now() + Duration::from_secs(raw.expires_in),
+            user_id,
+            user_name: raw.user.name,
+        })
+    }
+}
+
+/// Computes Pixiv's `X-Client-Time` (ISO-8601) and `X-Client-Hash` (`md5(time + hash_secret)`).
+pub fn compute_client_auth_headers() -> (String, String) {
+    let now = Utc::now().format("%Y-%m-%dT%H:%M:%S+00:00").to_string();
+    let mut hasher = Md5::new();
+    hasher.update(now.as_bytes());
+    hasher.update(PIXIV_HASH_SECRET.as_bytes());
+    let digest = hasher.finalize();
+    let hash_hex = format!("{digest:x}");
+    (now, hash_hex)
+}
+
+fn set_secret(key: &str, value: &str) -> AppResult<()> {
+    let entry = Entry::new(KEYRING_SERVICE, key).map_err(|e| AppError::Keyring(e.to_string()))?;
+    entry
+        .set_password(value)
+        .map_err(|e| AppError::Keyring(e.to_string()))
+}
+
+fn get_secret(key: &str) -> AppResult<Option<String>> {
+    let entry = Entry::new(KEYRING_SERVICE, key).map_err(|e| AppError::Keyring(e.to_string()))?;
+    match entry.get_password() {
+        Ok(val) if !val.is_empty() => Ok(Some(val)),
+        Ok(_) | Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(AppError::Keyring(e.to_string())),
+    }
+}
+
+fn delete_secret(key: &str) -> AppResult<()> {
+    let entry = Entry::new(KEYRING_SERVICE, key).map_err(|e| AppError::Keyring(e.to_string()))?;
+    match entry.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(AppError::Keyring(e.to_string())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn client_auth_headers_are_well_formed() {
+        let (time, hash) = compute_client_auth_headers();
+        assert!(time.ends_with("+00:00"));
+        assert_eq!(hash.len(), 32);
+        assert!(hash.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+}

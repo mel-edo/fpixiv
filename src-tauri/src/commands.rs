@@ -1,5 +1,8 @@
 use tauri::State;
 
+use crate::models::{
+    Artwork, AuthStatus, PaginatedArtworks, PaginatedComments, SearchParams,
+};
 use crate::AppState;
 
 #[derive(serde::Serialize)]
@@ -25,4 +28,145 @@ pub fn get_cache_stats(state: State<'_, AppState>) -> Result<CacheStats, String>
         l1_bytes,
         l2_bytes,
     })
+}
+
+#[tauri::command]
+pub async fn save_credentials(
+    state: State<'_, AppState>,
+    refresh_token: Option<String>,
+    phpsessid: Option<String>,
+) -> Result<AuthStatus, String> {
+    state
+        .pixiv
+        .auth
+        .save_credentials(refresh_token, phpsessid)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(state.pixiv.auth.status().await)
+}
+
+#[tauri::command]
+pub async fn get_auth_status(state: State<'_, AppState>) -> Result<AuthStatus, String> {
+    Ok(state.pixiv.auth.status().await)
+}
+
+#[tauri::command]
+pub async fn clear_credentials(state: State<'_, AppState>) -> Result<AuthStatus, String> {
+    state
+        .pixiv
+        .auth
+        .clear_credentials()
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(state.pixiv.auth.status().await)
+}
+
+#[tauri::command]
+pub async fn test_connection(state: State<'_, AppState>) -> Result<AuthStatus, String> {
+    state
+        .pixiv
+        .test_connection()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn search_illusts(
+    state: State<'_, AppState>,
+    params: SearchParams,
+) -> Result<PaginatedArtworks, String> {
+    state
+        .pixiv
+        .search_illusts(params)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_recommended_illusts(
+    state: State<'_, AppState>,
+    offset: Option<String>,
+) -> Result<PaginatedArtworks, String> {
+    state
+        .pixiv
+        .get_recommended_illusts(offset)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_ranking_illusts(
+    state: State<'_, AppState>,
+    mode: String,
+    offset: Option<String>,
+) -> Result<PaginatedArtworks, String> {
+    state
+        .pixiv
+        .get_ranking_illusts(&mode, offset)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_user_bookmarks(
+    state: State<'_, AppState>,
+    restrict: Option<String>,
+    max_bookmark_id: Option<String>,
+) -> Result<PaginatedArtworks, String> {
+    state
+        .pixiv
+        .get_user_bookmarks(restrict.as_deref().unwrap_or("public"), max_bookmark_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_illust_detail(
+    state: State<'_, AppState>,
+    illust_id: u64,
+) -> Result<Artwork, String> {
+    state
+        .pixiv
+        .get_illust_detail(illust_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_related_illusts(
+    state: State<'_, AppState>,
+    illust_id: u64,
+    offset: Option<String>,
+) -> Result<PaginatedArtworks, String> {
+    state
+        .pixiv
+        .get_related_illusts(illust_id, offset)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_bookmark(
+    state: State<'_, AppState>,
+    illust_id: u64,
+    bookmarked: bool,
+) -> Result<(), String> {
+    state
+        .pixiv
+        .set_bookmark(illust_id, bookmarked)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_illust_comments(
+    state: State<'_, AppState>,
+    illust_id: u64,
+    offset: Option<String>,
+) -> Result<PaginatedComments, String> {
+    state
+        .pixiv
+        .get_illust_comments(illust_id, offset)
+        .await
+        .map_err(|e| e.to_string())
 }

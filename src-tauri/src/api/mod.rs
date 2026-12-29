@@ -1,1 +1,263 @@
-// Pixiv API client, auth/keyring, search, and related endpoints — implemented in Phase 2.
+pub mod auth;
+pub mod normalize;
+
+use moka::future::Cache;
+use reqwest::Client;
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::error::{AppError, AppResult};
+use crate::models::{
+    Artwork, AuthStatus, PaginatedArtworks, PaginatedComments, SearchParams, SearchSort,
+    SearchTarget,
+};
+use auth::{AuthManager, APP_API_USER_AGENT};
+use normalize::{RawCommentsResponse, RawIllustDetailResponse, RawIllustsResponse};
+
+const APP_API_BASE: &str = "https://app-api.pixiv.net";
+
+/// Lean Pixiv API client built directly on the shared `reqwest` HTTP/2 connection pool.
+#[derive(Clone)]
+pub struct PixivClient {
+    client: Client,
+    pub auth: Arc<AuthManager>,
+    /// In-memory TTL cache (5 minutes) for lazy-loaded comment pages.
+    comments_cache: Cache<String, PaginatedComments>,
+}
+
+impl PixivClient {
+    pub fn new(client: Client) -> Self {
+        let auth = Arc::new(AuthManager::new(client.clone()));
+        let comments_cache = Cache::builder()
+            .max_capacity(256)
+            .time_to_live(Duration::from_secs(300))
+            .build();
+
+        Self {
+            client,
+            auth,
+            comments_cache,
+        }
+    }
+
+    pub async fn search_illusts(&self, params: SearchParams) -> AppResult<PaginatedArtworks> {
+        let target = match params.search_target.unwrap_or(SearchTarget::PartialMatchForTags) {
+            SearchTarget::PartialMatchForTags => "partial_match_for_tags",
+            SearchTarget::ExactMatchForTags => "exact_match_for_tags",
+            SearchTarget::TitleAndCaption => "title_and_caption",
+        };
+        let sort = match params.sort.unwrap_or(SearchSort::DateDesc) {
+            SearchSort::DateDesc => "date_desc",
+            SearchSort::DateAsc => "date_asc",
+            SearchSort::PopularDesc => "popular_desc",
+        };
+
+        let mut query = vec![
+            ("word", params.word),
+            ("search_target", target.to_owned()),
+            ("sort", sort.to_owned()),
+            ("filter", "for_android".to_owned()),
+        ];
+        if let Some(offset) = params.offset {
+            query.push(("offset", offset));
+        }
+
+        let raw: RawIllustsResponse = self.get_app_api("/v1/search/illust", &query).await?;
+        Ok(raw.into())
+    }
+
+    pub async fn get_recommended_illusts(
+        &self,
+        offset: Option<String>,
+    ) -> AppResult<PaginatedArtworks> {
+        let mut query = vec![
+            ("filter", "for_android".to_owned()),
+            ("include_ranking_illusts", "false".to_owned()),
+        ];
+        if let Some(off) = offset {
+            query.push(("offset", off));
+        }
+        let raw: RawIllustsResponse = self.get_app_api("/v1/illust/recommended", &query).await?;
+        Ok(raw.into())
+    }
+
+    pub async fn get_ranking_illusts(
+        &self,
+        mode: &str,
+        offset: Option<String>,
+    ) -> AppResult<PaginatedArtworks> {
+        let mut query = vec![
+            ("mode", mode.to_owned()),
+            ("filter", "for_android".to_owned()),
+        ];
+        if let Some(off) = offset {
+            query.push(("offset", off));
+        }
+        let raw: RawIllustsResponse = self.get_app_api("/v1/illust/ranking", &query).await?;
+        Ok(raw.into())
+    }
+
+    pub async fn get_user_bookmarks(
+        &self,
+        restrict: &str,
+        max_bookmark_id: Option<String>,
+    ) -> AppResult<PaginatedArtworks> {
+        let user_id = self.auth.current_user_id().await?;
+        let mut query = vec![
+            ("user_id", user_id.to_string()),
+            ("restrict", restrict.to_owned()),
+            ("filter", "for_android".to_owned()),
+        ];
+        if let Some(max_id) = max_bookmark_id {
+            query.push(("max_bookmark_id", max_id));
+        }
+        let raw: RawIllustsResponse = self
+            .get_app_api("/v1/user/bookmarks/illust", &query)
+            .await?;
+        Ok(raw.into())
+    }
+
+    pub async fn get_illust_detail(&self, illust_id: u64) -> AppResult<Artwork> {
+        let query = [("illust_id", illust_id.to_string())];
+        let raw: RawIllustDetailResponse = self.get_app_api("/v1/illust/detail", &query).await?;
+        Ok(raw.illust.into())
+    }
+
+    pub async fn get_related_illusts(
+        &self,
+        illust_id: u64,
+        offset: Option<String>,
+    ) -> AppResult<PaginatedArtworks> {
+        let mut query = vec![
+            ("illust_id", illust_id.to_string()),
+            ("filter", "for_android".to_owned()),
+        ];
+        if let Some(off) = offset {
+            query.push(("offset", off));
+        }
+        let raw: RawIllustsResponse = self.get_app_api("/v2/illust/related", &query).await?;
+        Ok(raw.into())
+    }
+
+    pub async fn set_bookmark(&self, illust_id: u64, bookmarked: bool) -> AppResult<()> {
+        let token = self.auth.get_valid_access_token().await?;
+        let (path, form) = if bookmarked {
+            (
+                "/v2/illust/bookmark/add",
+                vec![
+                    ("illust_id", illust_id.to_string()),
+                    ("restrict", "public".to_owned()),
+                ],
+            )
+        } else {
+            (
+                "/v1/illust/bookmark/delete",
+                vec![("illust_id", illust_id.to_string())],
+            )
+        };
+
+        let url = format!("{APP_API_BASE}{path}");
+        let resp = self
+            .client
+            .post(url)
+            .bearer_auth(token)
+            .header("User-Agent", APP_API_USER_AGENT)
+            .header("Accept-Language", "en-US")
+            .form(&form)
+            .send()
+            .await?;
+
+        let status = resp.status();
+        if !status.is_success() {
+            let message = resp.text().await.unwrap_or_default();
+            return Err(AppError::ApiError {
+                status: status.as_u16(),
+                message,
+            });
+        }
+        Ok(())
+    }
+
+    /// Lazy-loaded comments endpoint with 5-minute in-memory TTL cache.
+    pub async fn get_illust_comments(
+        &self,
+        illust_id: u64,
+        offset: Option<String>,
+    ) -> AppResult<PaginatedComments> {
+        let cache_key = format!("{illust_id}:{}", offset.as_deref().unwrap_or("0"));
+        if let Some(cached) = self.comments_cache.get(&cache_key).await {
+            return Ok(cached);
+        }
+
+        let mut query = vec![("illust_id", illust_id.to_string())];
+        if let Some(off) = offset {
+            query.push(("offset", off));
+        }
+
+        let raw: RawCommentsResponse = self.get_app_api("/v3/illust/comments", &query).await?;
+        let page: PaginatedComments = raw.into();
+        self.comments_cache.insert(cache_key, page.clone()).await;
+        Ok(page)
+    }
+
+    /// Tests connectivity using the stored OAuth refresh token (and/or PHPSESSID).
+    pub async fn test_connection(&self) -> AppResult<AuthStatus> {
+        if self.auth.load_refresh_token()?.is_some() {
+            let _ = self.auth.get_valid_access_token().await?;
+            return Ok(self.auth.status().await);
+        }
+
+        if let Some(phpsessid) = self.auth.load_phpsessid()? {
+            let resp = self
+                .client
+                .get("https://www.pixiv.net/ajax/user/extra")
+                .header("Cookie", format!("PHPSESSID={phpsessid}"))
+                .send()
+                .await?;
+            if !resp.status().is_success() {
+                return Err(AppError::AuthFailed(format!(
+                    "Web session check returned HTTP {}",
+                    resp.status().as_u16()
+                )));
+            }
+            return Ok(self.auth.status().await);
+        }
+
+        Err(AppError::AuthRequired(
+            "No refresh token or PHPSESSID configured".into(),
+        ))
+    }
+
+    async fn get_app_api<T, Q>(&self, path: &str, query: &Q) -> AppResult<T>
+    where
+        T: serde::de::DeserializeOwned,
+        Q: serde::Serialize + ?Sized,
+    {
+        let token = self.auth.get_valid_access_token().await?;
+        let url = format!("{APP_API_BASE}{path}");
+
+        let resp = self
+            .client
+            .get(url)
+            .bearer_auth(token)
+            .header("User-Agent", APP_API_USER_AGENT)
+            .header("App-OS", "android")
+            .header("App-OS-Version", "11")
+            .header("App-Version", "5.0.234")
+            .header("Accept-Language", "en-US")
+            .query(query)
+            .send()
+            .await?;
+
+        let status = resp.status();
+        if !status.is_success() {
+            let message = resp.text().await.unwrap_or_default();
+            return Err(AppError::ApiError {
+                status: status.as_u16(),
+                message,
+            });
+        }
+
+        Ok(resp.json().await?)
+    }
+}

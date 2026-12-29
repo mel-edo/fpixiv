@@ -1,7 +1,13 @@
-import { createSignal } from "solid-js";
+import { createSignal, onMount } from "solid-js";
+import { AuthModal } from "./components/AuthModal";
+import { authStatus, refreshAuthStatus } from "./stores/auth";
 
 export function App() {
-  const [status] = createSignal("Phase 1 Core Pipeline Ready");
+  const [authOpen, setAuthOpen] = createSignal(false);
+
+  onMount(() => {
+    void refreshAuthStatus();
+  });
 
   return (
     <main class="min-h-screen flex flex-col items-center justify-center p-6 bg-neutral-950 text-neutral-100">
@@ -10,16 +16,25 @@ export function App() {
           <h1 class="text-xl font-semibold tracking-tight text-white">
             f(ast) pixiv <span class="text-xs font-mono text-sky-400">fpixiv</span>
           </h1>
-          <span class="inline-flex items-center rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-400 border border-emerald-500/20">
-            {status()}
-          </span>
+          <button
+            type="button"
+            onClick={() => setAuthOpen(true)}
+            class="inline-flex items-center rounded-full bg-sky-500/15 px-3 py-1 text-xs font-medium text-sky-300 border border-sky-500/30 hover:bg-sky-500/25 transition-colors"
+          >
+            {authStatus().is_authenticated
+              ? `Connected: ${authStatus().user_name ?? "Pixiv"}`
+              : authStatus().has_refresh_token
+                ? "Token Saved (Connect)"
+                : "Configure Auth"}
+          </button>
         </div>
         <p class="text-sm text-neutral-400 leading-relaxed">
-          Tauri v2 + Rust + SolidJS desktop Pixiv viewer. Core HTTP/2 proxy
-          (<code class="text-neutral-200 font-mono">pximg://</code>), singleflight
-          deduplication, and two-tier L1/L2 cache initialized.
+          Phase 2 ready: OS keyring credential storage, lean HTTP/2 Pixiv API
+          client, and data normalization wired.
         </p>
       </div>
+
+      <AuthModal open={authOpen()} onClose={() => setAuthOpen(false)} />
     </main>
   );
 }
