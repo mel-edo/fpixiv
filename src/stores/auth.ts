@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type { AuthStatus } from "./types";
 
 const [authStatus, setAuthStatus] = createSignal<AuthStatus>({
@@ -12,6 +13,17 @@ const [authStatus, setAuthStatus] = createSignal<AuthStatus>({
 
 const [authLoading, setAuthLoading] = createSignal(false);
 const [authError, setAuthError] = createSignal<string | null>(null);
+
+void listen<AuthStatus>("auth-updated", (event) => {
+  setAuthStatus(event.payload);
+  setAuthError(null);
+  setAuthLoading(false);
+});
+
+void listen<string>("auth-error", (event) => {
+  setAuthError(event.payload);
+  setAuthLoading(false);
+});
 
 export async function refreshAuthStatus() {
   try {

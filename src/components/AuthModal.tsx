@@ -35,6 +35,20 @@ export function AuthModal(props: AuthModalProps) {
     onCleanup(() => window.removeEventListener("keydown", onKeyDown));
   });
 
+  // Auto-display success when deep-link OAuth completes in the background
+  createEffect(() => {
+    if (pkceStarted() && authStatus().is_authenticated) {
+      const s = authStatus();
+      setTestSuccess(
+        s.user_name
+          ? `Connected as ${s.user_name} (ID ${s.user_id})`
+          : "Connected via browser OAuth",
+      );
+      setPkceStarted(false);
+      setCodeOrUrl("");
+    }
+  });
+
   const handleOpenBrowser = async () => {
     setTestSuccess(null);
     try {
@@ -134,12 +148,12 @@ export function AuthModal(props: AuthModalProps) {
             <Show when={pkceStarted()}>
               <form onSubmit={handleCompletePkce} class="space-y-2 pt-1">
                 <p class="text-[11px] text-neutral-400 leading-relaxed">
-                  After logging in, Pixiv redirects to{" "}
+                  Finish signing in inside your browser—it will redirect back
+                  automatically. If your browser doesn&apos;t redirect, paste the{" "}
                   <code class="text-neutral-300 font-mono">
                     pixiv://account/login?code=...
-                  </code>
-                  . Paste that redirect URL (or just the{" "}
-                  <code class="text-neutral-300 font-mono">code</code>) below:
+                  </code>{" "}
+                  URL (or <code class="text-neutral-300 font-mono">code</code>) below:
                 </p>
                 <div class="flex gap-2">
                   <input

@@ -10,7 +10,9 @@ pub mod query;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{Emitter, Manager};
+use tauri_plugin_deep_link::DeepLinkExt;
 use tokio_util::sync::CancellationToken;
+use tracing::{info, warn};
 
 use api::PixivClient;
 use cache::TwoTierCache;
@@ -40,7 +42,35 @@ pub fn run() {
     let pixiv_client = Arc::new(PixivClient::new(http_client.clone()));
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            for arg in argv {
+                if arg.starts_with("pixiv://") {
+                    handle_deep_link_url(app.clone(), arg);
+                }
+            }
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_deep_link::init())
         .setup(move |app| {
+            #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
+            {
+                if let Err(e) = app.deep_link().register_all() {
+                    warn!("Failed to register pixiv:// deep-link handler: {}", e);
+                }
+            }
+
+            let handle_for_link = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                for url in event.urls() {
+                    let s = url.to_string();
+                    if s.starts_with("pixiv://") {
+                        handle_deep_link_url(handle_for_link.clone(), s);
+                    }
+                }
+            });
+
             let cache_dir = app
                 .path()
                 .app_cache_dir()
@@ -116,4 +146,23 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+fn handle_deep_link_url(app: tauri::AppHandle, url: String) {
+    info!("Received deep-link callback: pixiv://...");
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        match state.pixiv.auth.complete_pkce_login(&url).await {
+            Ok(status) => {
+                let _ = app.emit("auth-updated", status);
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.set_focus();
+                }
+            }
+            Err(e) => {
+                warn!("Deep-link PKCE completion failed: {}", e);
+                let _ = app.emit("auth-error", e.to_string());
+            }
+        }
+    });
 }
