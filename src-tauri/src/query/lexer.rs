@@ -71,7 +71,7 @@ pub fn tokenize(input: &str) -> AppResult<Vec<Token>> {
                     i += 1;
                 }
                 let word: String = chars[start..i].iter().collect();
-                match word.as_str() {
+                match word.to_ascii_uppercase().as_str() {
                     "AND" => tokens.push(Token::And),
                     "OR" => tokens.push(Token::Or),
                     "NOT" => tokens.push(Token::Not),

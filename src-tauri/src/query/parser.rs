@@ -33,34 +33,38 @@ pub fn parse_query(input: &str) -> AppResult<QueryNode> {
     Ok(node)
 }
 
-/// Extracts positive base terms from the AST for Pixiv's server-side search API.
-/// Excludes `NOT` subtrees so negative filters don't pollute positive search terms.
+/// Translates positive branches of the AST into Pixiv's search API query syntax
+/// (space-separated `AND`, `(a OR b)` for `OR` groups, omitting `NOT` subtrees).
 pub fn extract_server_terms(node: &QueryNode) -> String {
-    let mut terms = Vec::new();
-    collect_positive_terms(node, &mut terms);
-    terms.join(" ")
+    format_server_node(node).unwrap_or_default()
 }
 
-fn collect_positive_terms(node: &QueryNode, out: &mut Vec<String>) {
+fn format_server_node(node: &QueryNode) -> Option<String> {
     match node {
-        QueryNode::MatchAll | QueryNode::Not(_) => {}
+        QueryNode::MatchAll | QueryNode::Not(_) => None,
         QueryNode::Tag(t) => {
-            if !out.contains(t) {
-                out.push(t.clone());
+            if t.contains(' ') {
+                Some(format!("\"{t}\""))
+            } else {
+                Some(t.clone())
             }
         }
         QueryNode::And(children) => {
-            for c in children {
-                collect_positive_terms(c, out);
+            let parts: Vec<String> = children.iter().filter_map(format_server_node).collect();
+            if parts.is_empty() {
+                None
+            } else {
+                Some(parts.join(" "))
             }
         }
         QueryNode::Or(children) => {
-            // For OR groups, Pixiv's search API supports space-separated or OR,
-            // or we can pass the first positive branch / all positive terms.
-            // Passing "(a OR b)" is not supported by App API directly, so collect terms
-            // or leave broad if needed. Collecting positive terms keeps server query valid.
-            for c in children {
-                collect_positive_terms(c, out);
+            let parts: Vec<String> = children.iter().filter_map(format_server_node).collect();
+            if parts.is_empty() {
+                None
+            } else if parts.len() == 1 {
+                Some(parts.into_iter().next().unwrap())
+            } else {
+                Some(format!("({})", parts.join(" OR ")))
             }
         }
     }

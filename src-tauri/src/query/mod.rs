@@ -56,7 +56,7 @@ mod tests {
     fn parses_boolean_precedence_and_server_terms() {
         let ast = parse_query("landscape (cat OR fox) -ai_generated -\"monochrome sketch\"").unwrap();
         let server = extract_server_terms(&ast);
-        assert_eq!(server, "landscape cat fox");
+        assert_eq!(server, "landscape (cat OR fox)");
 
         let match_art = sample_artwork(
             1,
@@ -79,6 +79,21 @@ mod tests {
         let filters = LocalFilters::default();
         assert!(evaluate_artwork(&ast, &match_art, &filters));
         assert!(!evaluate_artwork(&ast, &ai_art, &filters));
+    }
+
+    #[test]
+    fn parses_case_insensitive_operators_with_cjk_tags() {
+        let ast = parse_query("(夜蘭 or 申鶴 ) and 行秋").unwrap();
+        assert_eq!(extract_server_terms(&ast), "(夜蘭 OR 申鶴) 行秋");
+
+        let yelan_xingqiu = sample_artwork(1, &[("夜蘭", None), ("行秋", None)], 800, 1200, 1, 10, false);
+        let shenhe_xingqiu = sample_artwork(2, &[("申鶴", None), ("行秋", None)], 800, 1200, 1, 10, false);
+        let yelan_only = sample_artwork(3, &[("夜蘭", None)], 800, 1200, 1, 10, false);
+
+        let filters = LocalFilters::default();
+        assert!(evaluate_artwork(&ast, &yelan_xingqiu, &filters));
+        assert!(evaluate_artwork(&ast, &shenhe_xingqiu, &filters));
+        assert!(!evaluate_artwork(&ast, &yelan_only, &filters));
     }
 
     #[test]
