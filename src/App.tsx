@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createSignal, onMount } from "solid-js";
 import { AuthModal } from "./components/AuthModal";
 import { SettingsModal } from "./components/SettingsModal";
+import { StartupSplash } from "./components/StartupSplash";
 import { TagBuilder } from "./components/TagBuilder";
 import { Viewer } from "./components/Viewer";
 import { VirtualGrid } from "./components/VirtualGrid";
@@ -33,13 +34,18 @@ const FEED_TABS: { id: FeedMode; label: string }[] = [
 export function App() {
   const [authOpen, setAuthOpen] = createSignal(false);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
+  const [bootChecked, setBootChecked] = createSignal(false);
 
   onMount(async () => {
     await Promise.all([refreshAuthStatus(), loadPresets()]);
     if (authStatus().has_refresh_token) {
       void loadFeed("recommended");
     }
+    setBootChecked(true);
   });
+
+  const splashReady = () =>
+    bootChecked() && (!authStatus().has_refresh_token || !feedLoading());
 
   // Automatically load initial feed right after the user authenticates
   createEffect(() => {
@@ -187,6 +193,7 @@ export function App() {
 
       <AuthModal open={authOpen()} onClose={() => setAuthOpen(false)} />
       <SettingsModal open={settingsOpen()} onClose={() => setSettingsOpen(false)} />
+      <StartupSplash ready={splashReady()} />
     </div>
   );
 }
