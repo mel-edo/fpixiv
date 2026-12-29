@@ -16,6 +16,7 @@ interface RelatedPanelProps {
   illustId: number;
   onSelectArtwork: (artwork: Artwork) => void;
   onClose?: () => void;
+  onBackdropClick?: () => void;
   inline?: boolean;
 }
 
@@ -110,15 +111,23 @@ export function RelatedPanel(props: RelatedPanelProps) {
     };
   });
 
+  const handleEmptyClick = (e: MouseEvent) => {
+    if (props.inline && e.target === e.currentTarget) {
+      props.onBackdropClick?.();
+    }
+  };
+
   return (
     <aside
+      onClick={handleEmptyClick}
       class={
         props.inline
-          ? "w-full border-t border-neutral-800/80 bg-neutral-950 px-6 py-6 text-xs"
+          ? "w-full border-t border-neutral-800/80 bg-neutral-950/75 px-6 py-6 text-xs"
           : "w-80 shrink-0 flex flex-col border-l border-neutral-800 bg-neutral-900/90 text-xs"
       }
     >
       <div
+        onClick={handleEmptyClick}
         class={
           props.inline
             ? "mx-auto max-w-6xl mb-4 flex items-center justify-between"
@@ -146,6 +155,7 @@ export function RelatedPanel(props: RelatedPanelProps) {
       </div>
 
       <div
+        onClick={handleEmptyClick}
         class={
           props.inline
             ? "mx-auto max-w-6xl space-y-4"
@@ -160,6 +170,7 @@ export function RelatedPanel(props: RelatedPanelProps) {
 
         <div
           ref={gridRef}
+          onClick={handleEmptyClick}
           class="relative w-full"
           style={{ height: `${masonry().totalHeight}px` }}
         >

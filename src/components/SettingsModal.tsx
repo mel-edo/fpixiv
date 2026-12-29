@@ -5,6 +5,7 @@ import {
   blacklistedTags,
   removeBlacklistedTag,
 } from "../stores/blacklist";
+import { MAX_ZOOM, MIN_ZOOM, applyUiZoom, uiZoom } from "../stores/ui";
 
 interface CacheStats {
   l1_entries: number;
@@ -95,6 +96,41 @@ export function SettingsModal(props: SettingsModalProps) {
             >
               ✕
             </button>
+          </div>
+
+          {/* Normal Settings: Overall UI Zoom */}
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-semibold uppercase tracking-wider text-neutral-400">
+                Interface Zoom
+              </h3>
+              <div class="flex items-center gap-2">
+                <span class="font-mono text-xs text-sky-400">{uiZoom()}%</span>
+                <Show when={uiZoom() !== 100}>
+                  <button
+                    type="button"
+                    onClick={() => applyUiZoom(100)}
+                    class="text-[11px] text-neutral-400 hover:text-white"
+                  >
+                    Reset
+                  </button>
+                </Show>
+              </div>
+            </div>
+            <input
+              type="range"
+              min={MIN_ZOOM}
+              max={MAX_ZOOM}
+              step={5}
+              value={uiZoom()}
+              onInput={(e) => applyUiZoom(Number(e.currentTarget.value))}
+              class="w-full accent-sky-500"
+            />
+            <p class="text-[11px] text-neutral-500">
+              Shortcut: <code class="text-neutral-300 font-mono">Ctrl + =</code> /{" "}
+              <code class="text-neutral-300 font-mono">Ctrl + -</code> /{" "}
+              <code class="text-neutral-300 font-mono">Ctrl + 0</code>
+            </p>
           </div>
 
           {/* Normal Settings: Blacklisted Tags */}

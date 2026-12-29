@@ -625,6 +625,7 @@ export function Viewer(props: ViewerProps) {
             <RelatedPanel
               illustId={artwork().id}
               onSelectArtwork={(rel) => openArtwork(rel, 0, true)}
+              onBackdropClick={closeViewer}
               inline={true}
             />
           </Show>

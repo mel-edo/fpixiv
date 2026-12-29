@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, onMount } from "solid-js";
+import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { AuthModal } from "./components/AuthModal";
 import { Dropdown } from "./components/Dropdown";
 import { SettingsModal } from "./components/SettingsModal";
@@ -31,6 +31,7 @@ import {
   setHistoryRange,
 } from "./stores/history";
 import { activeArtwork, openArtwork } from "./stores/viewer";
+import { applyUiZoom, uiZoom } from "./stores/ui";
 
 const FEED_TABS: { id: FeedMode; label: string }[] = [
   { id: "recommended", label: "Home" },
@@ -45,6 +46,22 @@ export function App() {
   const [bootChecked, setBootChecked] = createSignal(false);
 
   onMount(async () => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      if (e.key === "=" || e.key === "+") {
+        e.preventDefault();
+        applyUiZoom(uiZoom() + 10);
+      } else if (e.key === "-") {
+        e.preventDefault();
+        applyUiZoom(uiZoom() - 10);
+      } else if (e.key === "0") {
+        e.preventDefault();
+        applyUiZoom(100);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    onCleanup(() => window.removeEventListener("keydown", onKeyDown));
+
     await Promise.all([refreshAuthStatus(), loadPresets()]);
     if (authStatus().has_refresh_token) {
       void loadFeed("recommended");
