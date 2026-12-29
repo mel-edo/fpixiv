@@ -224,6 +224,26 @@ impl PrefetchManager {
                     });
                 }
             }
+
+            // When viewing Large, also background-prefetch Original for the current page (P2)
+            // and next page (P3) so pressing 'O' / zooming is instantaneous without starving P0/P1.
+            if tier == SizeTier::Large {
+                for (offset, prio) in [(0usize, Priority::P2), (1usize, Priority::P3)] {
+                    let target_idx = current_page as usize + offset;
+                    if let Some(page_urls) = pages.get(target_idx) {
+                        if !page_urls.original.is_empty() {
+                            let seq = self.seq.fetch_add(1, AtomicOrdering::Relaxed);
+                            heap.push(PrefetchTask {
+                                priority: prio,
+                                seq,
+                                key: CacheKey::new(illust_id, target_idx as u32, SizeTier::Original),
+                                url: page_urls.original.clone(),
+                                cancel: new_token.clone(),
+                            });
+                        }
+                    }
+                }
+            }
         }
 
         debug!(

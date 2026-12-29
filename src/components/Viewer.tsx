@@ -107,12 +107,12 @@ export function Viewer(props: ViewerProps) {
     }
   });
 
-  // Trigger windowed P0-P2 prefetching around the active page
+  // Trigger windowed P0-P2 prefetching (and background Original warming) for any opened artwork
   createEffect(() => {
     const art = artwork();
     const page = currentPage();
     const tier = viewerQuality();
-    if (art.pages.length > 1) {
+    if (art.pages.length > 0) {
       void invoke("prefetch_post_window", {
         illustId: art.id,
         pages: art.pages,
