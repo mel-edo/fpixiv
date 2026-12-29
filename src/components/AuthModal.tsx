@@ -1,4 +1,4 @@
-import { Show, createSignal } from "solid-js";
+import { Show, createEffect, createSignal, onCleanup } from "solid-js";
 import {
   authError,
   authLoading,
@@ -17,6 +17,18 @@ export function AuthModal(props: AuthModalProps) {
   const [refreshToken, setRefreshToken] = createSignal("");
   const [phpsessid, setPhpsessid] = createSignal("");
   const [testSuccess, setTestSuccess] = createSignal<string | null>(null);
+
+  createEffect(() => {
+    if (!props.open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        props.onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    onCleanup(() => window.removeEventListener("keydown", onKeyDown));
+  });
 
   const handleSaveAndTest = async (e: Event) => {
     e.preventDefault();
@@ -41,7 +53,12 @@ export function AuthModal(props: AuthModalProps) {
 
   return (
     <Show when={props.open}>
-      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+      <div
+        onClick={(e) => {
+          if (e.target === e.currentTarget) props.onClose();
+        }}
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+      >
         <div class="w-full max-w-md rounded-xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl">
           <div class="flex items-center justify-between mb-4">
             <h2 class="text-lg font-semibold text-white">Pixiv Authentication</h2>

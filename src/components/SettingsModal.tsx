@@ -1,4 +1,4 @@
-import { Show, createEffect, createSignal } from "solid-js";
+import { Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 
 interface CacheStats {
@@ -35,10 +35,18 @@ export function SettingsModal(props: SettingsModalProps) {
   };
 
   createEffect(() => {
-    if (props.open) {
-      setStatusMsg(null);
-      void loadSettings();
-    }
+    if (!props.open) return;
+    setStatusMsg(null);
+    void loadSettings();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        props.onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    onCleanup(() => window.removeEventListener("keydown", onKeyDown));
   });
 
   const handleConcurrencyChange = async (val: number) => {
@@ -54,7 +62,12 @@ export function SettingsModal(props: SettingsModalProps) {
 
   return (
     <Show when={props.open}>
-      <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+      <div
+        onClick={(e) => {
+          if (e.target === e.currentTarget) props.onClose();
+        }}
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+      >
         <div class="w-full max-w-md rounded-xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl space-y-5">
           <div class="flex items-center justify-between">
             <h2 class="text-lg font-semibold text-white">
