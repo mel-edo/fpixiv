@@ -79,8 +79,10 @@ export function TagBuilder(props: TagBuilderProps) {
     });
   };
 
+  let inputRef: HTMLInputElement | undefined;
   let acTimer: ReturnType<typeof setTimeout> | undefined;
   let acRunId = 0;
+  let skipNextAutocomplete = false;
 
   // Extract the last token being typed (preserving any '-' or '(' prefix)
   const extractActiveToken = (raw: string): { prefix: string; term: string } => {
@@ -92,6 +94,13 @@ export function TagBuilder(props: TagBuilderProps) {
   createEffect(() => {
     const raw = queryText();
     if (acTimer !== undefined) clearTimeout(acTimer);
+
+    if (skipNextAutocomplete) {
+      skipNextAutocomplete = false;
+      setSuggestions([]);
+      setDropdownOpen(false);
+      return;
+    }
 
     const { term } = extractActiveToken(raw);
     const isOperator = term === "AND" || term === "OR" || term === "NOT";
@@ -134,9 +143,12 @@ export function TagBuilder(props: TagBuilderProps) {
       /(^|[\s(])(-?)([^\s()"]+)$/,
       (_full, lead: string, neg: string) => `${lead}${neg}${formatted}`,
     );
+    skipNextAutocomplete = true;
     setQueryText(replaced);
     setDropdownOpen(false);
+    setFocused(false);
     setSuggestions([]);
+    inputRef?.blur();
     recordSearchHistory(replaced);
     props.onSearch(replaced);
   };
@@ -159,8 +171,11 @@ export function TagBuilder(props: TagBuilderProps) {
 
   const handleSubmit = (e: Event) => {
     e.preventDefault();
+    if (acTimer !== undefined) clearTimeout(acTimer);
+    acRunId++;
     setDropdownOpen(false);
     setFocused(false);
+    inputRef?.blur();
     recordSearchHistory(queryText());
     props.onSearch(queryText());
   };
@@ -178,6 +193,7 @@ export function TagBuilder(props: TagBuilderProps) {
       <form onSubmit={handleSubmit} class="flex items-center gap-2">
         <div class="relative flex-1">
           <input
+            ref={inputRef}
             type="text"
             value={queryText()}
             onInput={(e) => setQueryText(e.currentTarget.value)}
@@ -261,9 +277,14 @@ export function TagBuilder(props: TagBuilderProps) {
                         type="button"
                         onMouseDown={(e) => {
                           e.preventDefault();
+                          if (acTimer !== undefined) clearTimeout(acTimer);
+                          acRunId++;
+                          skipNextAutocomplete = true;
                           setQueryText(term);
                           setFocused(false);
                           setDropdownOpen(false);
+                          setSuggestions([]);
+                          inputRef?.blur();
                           recordSearchHistory(term);
                           props.onSearch(term);
                         }}
