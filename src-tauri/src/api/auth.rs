@@ -1,11 +1,15 @@
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use chrono::Utc;
 use keyring::Entry;
 use md5::{Digest, Md5};
+use rand::RngCore;
 use reqwest::Client;
 use serde::Deserialize;
+use sha2::Sha256;
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, RwLock};
 use tracing::debug;
+use url::Url;
 
 use crate::error::{AppError, AppResult};
 use crate::models::AuthStatus;
@@ -19,6 +23,7 @@ const PIXIV_CLIENT_ID: &str = "MOBrBDS8blbauoSck0ZfDbtuzpyT";
 const PIXIV_CLIENT_SECRET: &str = "lsACyCD94FhDUtGTXi3QzcFE2uU1hqtDaKeqrdwj";
 const PIXIV_HASH_SECRET: &str = "28c1fdd170a5204386cb1313c7077b34f83e4aaf4aa829ce78c231e05b0bae2c";
 const OAUTH_TOKEN_URL: &str = "https://oauth.secure.pixiv.net/auth/token";
+const PIXIV_PKCE_REDIRECT_URI: &str = "https://app-api.pixiv.net/web/v1/users/auth/pixiv/callback";
 
 pub const APP_API_USER_AGENT: &str = "PixivAndroidApp/5.0.234 (Android 11; Pixel 5)";
 
@@ -50,6 +55,7 @@ pub struct AuthManager {
     client: Client,
     session: RwLock<Option<OAuthSession>>,
     refresh_lock: Mutex<()>,
+    pkce_verifier: RwLock<Option<String>>,
 }
 
 impl AuthManager {
@@ -58,7 +64,90 @@ impl AuthManager {
             client,
             session: RwLock::new(None),
             refresh_lock: Mutex::new(()),
+            pkce_verifier: RwLock::new(None),
         }
+    }
+
+    /// Starts an OAuth2 PKCE login flow and returns the Pixiv login URL to open in the user's browser.
+    pub async fn start_pkce_login(&self) -> String {
+        let mut raw = [0u8; 32];
+        rand::thread_rng().fill_bytes(&mut raw);
+        let verifier = URL_SAFE_NO_PAD.encode(raw);
+        let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+
+        *self.pkce_verifier.write().await = Some(verifier);
+
+        format!(
+            "https://app-api.pixiv.net/web/v1/login?code_challenge={challenge}&code_challenge_method=S256&client=pixiv-android"
+        )
+    }
+
+    /// Completes the OAuth2 PKCE login using either the full `pixiv://account/login?code=...`
+    /// redirect URL or the raw authorization `code`, saving the refresh token to the OS keyring.
+    pub async fn complete_pkce_login(&self, code_or_url: &str) -> AppResult<AuthStatus> {
+        let code = extract_pkce_code(code_or_url)?;
+        let verifier = self
+            .pkce_verifier
+            .read()
+            .await
+            .clone()
+            .ok_or_else(|| {
+                AppError::AuthFailed(
+                    "No active browser login session. Click 'Open Pixiv Login in Browser' first."
+                        .into(),
+                )
+            })?;
+
+        let (client_time, client_hash) = compute_client_auth_headers();
+        let form = [
+            ("client_id", PIXIV_CLIENT_ID),
+            ("client_secret", PIXIV_CLIENT_SECRET),
+            ("code", code.as_str()),
+            ("code_verifier", verifier.as_str()),
+            ("grant_type", "authorization_code"),
+            ("include_policy", "true"),
+            ("redirect_uri", PIXIV_PKCE_REDIRECT_URI),
+        ];
+
+        let resp = self
+            .client
+            .post(OAUTH_TOKEN_URL)
+            .header("User-Agent", APP_API_USER_AGENT)
+            .header("App-OS", "android")
+            .header("App-OS-Version", "11")
+            .header("App-Version", "5.0.234")
+            .header("X-Client-Time", client_time)
+            .header("X-Client-Hash", client_hash)
+            .form(&form)
+            .send()
+            .await?;
+
+        let status = resp.status();
+        if !status.is_success() {
+            let body = resp.text().await.unwrap_or_default();
+            return Err(AppError::AuthFailed(format!(
+                "OAuth code exchange failed ({status}): {body}"
+            )));
+        }
+
+        let raw: RawOAuthResponse = resp.json().await?;
+        let user_id = raw
+            .user
+            .id
+            .parse::<u64>()
+            .map_err(|_| AppError::AuthFailed("Invalid user id in OAuth response".into()))?;
+
+        set_secret(KEY_REFRESH_TOKEN, &raw.refresh_token)?;
+        *self.pkce_verifier.write().await = None;
+        *self.session.write().await = Some(OAuthSession {
+            access_token: raw.access_token,
+            refresh_token: raw.refresh_token,
+            expires_at: Instant::now() + Duration::from_secs(raw.expires_in),
+            user_id,
+            user_name: raw.user.name,
+        });
+
+        Ok(self.status().await)
     }
 
     /// Saves OAuth refresh token and/or PHPSESSID into the OS keyring.
@@ -233,6 +322,28 @@ impl AuthManager {
     }
 }
 
+/// Extracts the OAuth `code` from either a `pixiv://account/login?code=...` URL or a raw code string.
+pub fn extract_pkce_code(input: &str) -> AppResult<String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::AuthFailed("Authorization code is empty".into()));
+    }
+    if trimmed.contains("://") {
+        let parsed =
+            Url::parse(trimmed).map_err(|e| AppError::AuthFailed(format!("Invalid URL: {e}")))?;
+        if let Some((_, code)) = parsed.query_pairs().find(|(k, _)| k == "code") {
+            let c = code.into_owned();
+            if !c.is_empty() {
+                return Ok(c);
+            }
+        }
+        return Err(AppError::AuthFailed(
+            "URL does not contain a 'code' query parameter".into(),
+        ));
+    }
+    Ok(trimmed.to_owned())
+}
+
 /// Computes Pixiv's `X-Client-Time` (ISO-8601) and `X-Client-Hash` (`md5(time + hash_secret)`).
 pub fn compute_client_auth_headers() -> (String, String) {
     let now = Utc::now().format("%Y-%m-%dT%H:%M:%S+00:00").to_string();
@@ -278,5 +389,16 @@ mod tests {
         assert!(time.ends_with("+00:00"));
         assert_eq!(hash.len(), 32);
         assert!(hash.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn extracts_pkce_code_from_redirect_url_or_raw() {
+        assert_eq!(
+            extract_pkce_code("pixiv://account/login?code=abc123XYZ&via=login").unwrap(),
+            "abc123XYZ"
+        );
+        assert_eq!(extract_pkce_code("  raw_code_456  ").unwrap(), "raw_code_456");
+        assert!(extract_pkce_code("pixiv://account/login?via=login").is_err());
+        assert!(extract_pkce_code("   ").is_err());
     }
 }

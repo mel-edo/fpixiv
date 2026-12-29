@@ -71,4 +71,33 @@ export async function clearCredentials() {
   }
 }
 
+export async function startBrowserPkceLogin(): Promise<string> {
+  setAuthError(null);
+  try {
+    return await invoke<string>("start_browser_pkce_login");
+  } catch (err) {
+    setAuthError(String(err));
+    throw err;
+  }
+}
+
+export async function completeBrowserPkceLogin(
+  codeOrUrl: string,
+): Promise<AuthStatus> {
+  setAuthLoading(true);
+  setAuthError(null);
+  try {
+    const status = await invoke<AuthStatus>("complete_browser_pkce_login", {
+      codeOrUrl,
+    });
+    setAuthStatus(status);
+    return status;
+  } catch (err) {
+    setAuthError(String(err));
+    throw err;
+  } finally {
+    setAuthLoading(false);
+  }
+}
+
 export { authStatus, authLoading, authError };

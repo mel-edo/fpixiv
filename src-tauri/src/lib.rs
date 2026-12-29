@@ -91,6 +91,8 @@ pub fn run() {
             commands::get_auth_status,
             commands::clear_credentials,
             commands::test_connection,
+            commands::start_browser_pkce_login,
+            commands::complete_browser_pkce_login,
             commands::search_illusts,
             commands::get_recommended_illusts,
             commands::get_ranking_illusts,

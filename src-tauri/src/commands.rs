@@ -73,6 +73,41 @@ pub async fn test_connection(state: State<'_, AppState>) -> Result<AuthStatus, S
 }
 
 #[tauri::command]
+pub async fn start_browser_pkce_login(state: State<'_, AppState>) -> Result<String, String> {
+    let url = state.pixiv.auth.start_pkce_login().await;
+    open_in_system_browser(&url)?;
+    Ok(url)
+}
+
+#[tauri::command]
+pub async fn complete_browser_pkce_login(
+    state: State<'_, AppState>,
+    code_or_url: String,
+) -> Result<AuthStatus, String> {
+    state
+        .pixiv
+        .auth
+        .complete_pkce_login(&code_or_url)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn open_in_system_browser(url: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    let status = std::process::Command::new("xdg-open").arg(url).spawn();
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(target_os = "windows")]
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "start", "", url])
+        .spawn();
+
+    status
+        .map(|_| ())
+        .map_err(|e| format!("Failed to open system browser: {e}"))
+}
+
+#[tauri::command]
 pub async fn search_illusts(
     state: State<'_, AppState>,
     params: SearchParams,
