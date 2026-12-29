@@ -102,8 +102,8 @@ export function RelatedPanel(props: RelatedPanelProps) {
         <div
           class={
             props.inline
-              ? "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3"
-              : "grid grid-cols-2 gap-2"
+              ? "columns-2 sm:columns-3 md:columns-4 lg:columns-5 gap-3"
+              : "columns-2 gap-2"
           }
         >
           <For each={items()}>
@@ -113,13 +113,14 @@ export function RelatedPanel(props: RelatedPanelProps) {
                 ? buildPximgUrl(art.id, 0, "medium", p0.medium || p0.square_medium)
                 : "";
               const ratio = art.width > 0 ? art.height / art.width : 1;
+              const clampedRatio = Math.min(2.6, Math.max(0.4, ratio));
               return (
                 <button
                   type="button"
                   onClick={() => props.onSelectArtwork(art)}
-                  class="group relative overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950 text-left"
+                  class="group relative mb-3 block w-full break-inside-avoid overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950 text-left"
                   style={{
-                    "aspect-ratio": `1 / ${Math.min(1.8, Math.max(0.6, ratio))}`,
+                    "aspect-ratio": `1 / ${clampedRatio}`,
                   }}
                 >
                   <img

@@ -267,10 +267,10 @@ export function Viewer(props: ViewerProps) {
   };
 
   return (
-    <div class="fixed inset-0 z-40 flex flex-col bg-neutral-950 text-neutral-100 animate-viewer-enter">
+    <div class="fixed inset-0 z-40 flex flex-col bg-black/80 backdrop-blur-md text-neutral-100 animate-viewer-enter">
       {/* Top Toolbar (hidden in Zen Mode) */}
       <Show when={!zenMode()}>
-        <header class="flex h-12 shrink-0 items-center justify-between border-b border-neutral-800/80 bg-neutral-900/80 px-4 backdrop-blur-md">
+        <header class="flex h-12 shrink-0 items-center justify-between border-b border-neutral-800/80 bg-neutral-950/90 px-4 backdrop-blur-md">
           <div class="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -395,7 +395,15 @@ export function Viewer(props: ViewerProps) {
       {/* Main Viewer Body */}
       <div class="relative flex flex-1 min-h-0 overflow-hidden">
         {/* Scrollable Stage + Related Artworks Below */}
-        <div ref={scrollRef} class="flex-1 overflow-y-auto overflow-x-hidden bg-neutral-950">
+        <div
+          ref={scrollRef}
+          onClick={(e) => {
+            if (scale() <= 1 && e.target === e.currentTarget) {
+              closeViewer();
+            }
+          }}
+          class="flex-1 overflow-y-auto overflow-x-hidden"
+        >
           <Show
             when={viewMode() === "single"}
             fallback={
@@ -424,12 +432,17 @@ export function Viewer(props: ViewerProps) {
           >
             <div
               ref={stageRef}
+              onClick={(e) => {
+                if (scale() <= 1 && e.target === e.currentTarget) {
+                  closeViewer();
+                }
+              }}
               onWheel={handleWheel}
               onDblClick={toggleFitZoom}
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
-              class="relative flex h-[calc(100vh-3rem)] items-center justify-center overflow-hidden bg-neutral-950"
+              class="relative flex h-[calc(100vh-3rem)] items-center justify-center overflow-hidden"
               classList={{
                 "cursor-grab": scale() > 1 && !dragging(),
                 "cursor-grabbing": dragging(),
