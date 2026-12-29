@@ -7,6 +7,7 @@ import {
   onMount,
 } from "solid-js";
 import type { Artwork } from "../stores/types";
+import { uiZoom } from "../stores/ui";
 import { buildPximgUrl } from "../utils/pximg";
 
 interface VirtualGridProps {
@@ -64,7 +65,8 @@ export function VirtualGrid(props: VirtualGridProps) {
 
   const layout = createMemo(() => {
     const width = Math.max(320, containerWidth() - PADDING * 2);
-    const cols = Math.max(2, Math.floor((width + GAP) / (250 + GAP)));
+    const targetColWidth = Math.round(250 * (uiZoom() / 100));
+    const cols = Math.max(1, Math.floor((width + GAP) / (targetColWidth + GAP)));
     const colWidth = Math.floor((width - GAP * (cols - 1)) / cols);
     const colHeights = new Array<number>(cols).fill(PADDING);
     const positioned: PositionedCard[] = [];

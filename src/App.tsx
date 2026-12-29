@@ -96,8 +96,8 @@ export function App() {
     <div class="flex h-screen w-screen flex-col overflow-hidden bg-neutral-950 text-neutral-100">
       {/* Top Navigation & Boolean Tag Bar */}
       <header class="shrink-0 border-b border-neutral-800/80 bg-neutral-950/95 px-4 py-3 space-y-2.5">
-        <div class="flex items-center justify-between gap-4">
-          <div class="flex items-center gap-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-3">
             <h1 class="flex items-center justify-center px-1 text-base font-bold tracking-tight text-white select-none">
               fpixiv
             </h1>

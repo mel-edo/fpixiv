@@ -23,7 +23,10 @@ const [uiZoom, setUiZoomSignal] = createSignal<number>(loadInitialZoom());
 export function applyUiZoom(percent: number) {
   const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(percent)));
   setUiZoomSignal(clamped);
-  document.documentElement.style.zoom = `${clamped}%`;
+  // Scale root rem size so all rem-based typography/spacing/components scale
+  // responsively while 100vw/100vh containers remain bounded to the window.
+  document.documentElement.style.zoom = "";
+  document.documentElement.style.fontSize = `${(clamped / 100) * 16}px`;
   try {
     localStorage.setItem(STORAGE_KEY, String(clamped));
   } catch {

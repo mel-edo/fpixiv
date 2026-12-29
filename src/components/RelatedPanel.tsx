@@ -10,6 +10,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import type { Artwork, PaginatedArtworks } from "../stores/types";
 import { isArtworkBlacklisted } from "../stores/blacklist";
+import { uiZoom } from "../stores/ui";
 import { buildPximgUrl } from "../utils/pximg";
 
 interface RelatedPanelProps {
@@ -85,8 +86,9 @@ export function RelatedPanel(props: RelatedPanelProps) {
   // Static JS-positioned masonry (identical to VirtualGrid, zero CSS column reflow lag)
   const masonry = createMemo(() => {
     const width = Math.max(240, gridWidth());
+    const targetColWidth = Math.round(210 * (uiZoom() / 100));
     const cols = props.inline
-      ? Math.max(2, Math.floor((width + GAP) / (210 + GAP)))
+      ? Math.max(1, Math.floor((width + GAP) / (targetColWidth + GAP)))
       : 2;
     const colWidth = Math.floor((width - GAP * (cols - 1)) / cols);
     const colHeights = new Array<number>(cols).fill(0);
