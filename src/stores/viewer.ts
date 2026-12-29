@@ -1,5 +1,6 @@
 import { createSignal } from "solid-js";
 import type { Artwork } from "./types";
+import { recordViewHistory } from "./history";
 
 export type ViewMode = "single" | "strip";
 export type ViewerQuality = "large" | "original";
@@ -15,6 +16,7 @@ const [showRelated, setShowRelated] = createSignal(false);
 const [historyStack, setHistoryStack] = createSignal<Artwork[]>([]);
 
 export function openArtwork(artwork: Artwork, page = 0, pushHistory = false) {
+  recordViewHistory(artwork);
   const prev = activeArtwork();
   if (pushHistory && prev && prev.id !== artwork.id) {
     setHistoryStack((stack) => [...stack, prev]);

@@ -61,6 +61,7 @@ export function Viewer(props: ViewerProps) {
   let hScrollRef: HTMLDivElement | undefined;
   let slideRefs: (HTMLDivElement | undefined)[] = [];
   let syncingFromScroll = false;
+  let programmaticScrollUntil = 0;
 
   const resetZoom = () => {
     setScale(1);
@@ -92,6 +93,7 @@ export function Viewer(props: ViewerProps) {
     if (hScrollRef && !syncingFromScroll && viewMode() === "single") {
       const targetSlide = slideRefs[page];
       if (targetSlide) {
+        programmaticScrollUntil = performance.now() + 420;
         targetSlide.scrollIntoView({
           behavior: "smooth",
           inline: "center",
@@ -500,7 +502,9 @@ export function Viewer(props: ViewerProps) {
                 <div
                   ref={hScrollRef}
                   onScroll={() => {
-                    if (!hScrollRef) return;
+                    if (!hScrollRef || performance.now() < programmaticScrollUntil) {
+                      return;
+                    }
                     const center = hScrollRef.scrollLeft + hScrollRef.clientWidth / 2;
                     let closestIdx = currentPage();
                     let bestDist = Infinity;

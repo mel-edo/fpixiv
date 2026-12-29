@@ -3,9 +3,19 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Artwork, PaginatedArtworks, SearchSort } from "./types";
 import { localFilters, queryText, setQueryError } from "./query";
 import { blacklistedTags, isArtworkBlacklisted } from "./blacklist";
+import {
+  filterHistoryByRange,
+  historyEntries,
+  historyRange,
+} from "./history";
 import { buildPximgUrl } from "../utils/pximg";
 
-export type FeedMode = "recommended" | "search" | "ranking" | "bookmarks";
+export type FeedMode =
+  | "recommended"
+  | "search"
+  | "ranking"
+  | "bookmarks"
+  | "history";
 export type RankingMode = "day" | "week" | "month" | "day_r18";
 
 interface CachedFeed {
@@ -34,6 +44,17 @@ function cacheKeyFor(mode: FeedMode): string {
 
 let filterRunId = 0;
 let filterTimer: ReturnType<typeof setTimeout> | undefined;
+
+// Keep rawArtworks synced with local view history when on the History tab.
+createEffect(() => {
+  if (feedMode() === "history") {
+    const items = filterHistoryByRange(historyEntries(), historyRange());
+    setRawArtworks(items);
+    setNextOffset(null);
+    setFeedError(null);
+    setFeedLoading(false);
+  }
+});
 
 // Debounce local AST filtering + blacklist + sort so typing never flickers the grid.
 createEffect(() => {
@@ -124,6 +145,14 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
   const targetMode = mode ?? feedMode();
   if (mode) {
     setFeedMode(mode);
+  }
+
+  if (targetMode === "history") {
+    setRawArtworks(filterHistoryByRange(historyEntries(), historyRange()));
+    setNextOffset(null);
+    setFeedError(null);
+    setFeedLoading(false);
+    return;
   }
 
   const key = cacheKeyFor(targetMode);

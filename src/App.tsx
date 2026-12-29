@@ -24,12 +24,19 @@ import {
   toggleBookmark,
 } from "./stores/feed";
 import { loadPresets, queryText } from "./stores/query";
+import {
+  type HistoryRange,
+  clearViewHistory,
+  historyRange,
+  setHistoryRange,
+} from "./stores/history";
 import { activeArtwork, openArtwork } from "./stores/viewer";
 
 const FEED_TABS: { id: FeedMode; label: string }[] = [
   { id: "recommended", label: "Home" },
   { id: "ranking", label: "Ranking" },
   { id: "bookmarks", label: "Bookmarks" },
+  { id: "history", label: "History" },
 ];
 
 export function App() {
@@ -115,6 +122,30 @@ export function App() {
                   { value: "day_r18", label: "Daily R-18" },
                 ]}
               />
+            </Show>
+
+            <Show when={feedMode() === "history"}>
+              <div class="flex items-center gap-2">
+                <Dropdown
+                  value={historyRange()}
+                  onChange={(val) => setHistoryRange(val as HistoryRange)}
+                  title="History time range"
+                  options={[
+                    { value: "all", label: "All Time" },
+                    { value: "day", label: "Past 24 Hours" },
+                    { value: "week", label: "Past Week" },
+                    { value: "month", label: "Past Month" },
+                  ]}
+                />
+                <button
+                  type="button"
+                  onClick={() => clearViewHistory()}
+                  class="rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-400 hover:text-red-400 hover:bg-neutral-800 transition-colors"
+                  title="Clear view history"
+                >
+                  Clear
+                </button>
+              </div>
             </Show>
           </div>
 

@@ -84,11 +84,12 @@ export function TagBuilder(props: TagBuilderProps) {
     const formatted = tag.name.includes(" ") ? `"${tag.name}"` : tag.name;
     const replaced = raw.replace(
       /(^|[\s(])(-?)([^\s()"]+)$/,
-      (_full, lead: string, neg: string) => `${lead}${neg}${formatted} `,
+      (_full, lead: string, neg: string) => `${lead}${neg}${formatted}`,
     );
     setQueryText(replaced);
     setDropdownOpen(false);
     setSuggestions([]);
+    props.onSearch(replaced);
   };
 
   const handleInputKeyDown = (e: KeyboardEvent) => {
