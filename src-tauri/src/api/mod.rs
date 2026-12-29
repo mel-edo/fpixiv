@@ -13,7 +13,8 @@ use crate::models::{
 };
 use auth::{AuthManager, APP_API_USER_AGENT};
 use normalize::{
-    RawAutocompleteResponse, RawCommentsResponse, RawIllustDetailResponse, RawIllustsResponse,
+    RawAutocompleteResponse, RawCommentsResponse, RawCpsResponse, RawIllustDetailResponse,
+    RawIllustsResponse,
 };
 
 const APP_API_BASE: &str = "https://app-api.pixiv.net";
@@ -48,47 +49,110 @@ impl PixivClient {
             SearchTarget::ExactMatchForTags => "exact_match_for_tags",
             SearchTarget::TitleAndCaption => "title_and_caption",
         };
-        let sort = match params.sort.unwrap_or(SearchSort::DateDesc) {
+        let is_popular = matches!(params.sort, Some(SearchSort::PopularDesc));
+        let sort_str = match params.sort.unwrap_or(SearchSort::DateDesc) {
             SearchSort::DateDesc => "date_desc",
             SearchSort::DateAsc => "date_asc",
             SearchSort::PopularDesc => "popular_desc",
         };
 
         let mut query = vec![
-            ("word", params.word),
+            ("word", params.word.clone()),
             ("search_target", target.to_owned()),
-            ("sort", sort.to_owned()),
+            ("sort", sort_str.to_owned()),
             ("filter", "for_android".to_owned()),
         ];
-        if let Some(offset) = params.offset {
-            query.push(("offset", offset));
+        if let Some(ref offset) = params.offset {
+            query.push(("offset", offset.clone()));
         }
 
-        let raw: RawIllustsResponse = self.get_app_api("/v1/search/illust", &query).await?;
-        Ok(raw.into())
+        match self
+            .get_app_api::<RawIllustsResponse, _>("/v1/search/illust", &query)
+            .await
+        {
+            Ok(raw) => Ok(raw.into()),
+            Err(AppError::ApiError { status, .. }) if is_popular && (status == 400 || status == 403) => {
+                // Free Pixiv accounts cannot use server-side popular_desc; fall back to date_desc
+                // and let the client sort loaded results by total_bookmarks descending.
+                let mut fallback_query = vec![
+                    ("word", params.word),
+                    ("search_target", target.to_owned()),
+                    ("sort", "date_desc".to_owned()),
+                    ("filter", "for_android".to_owned()),
+                ];
+                if let Some(offset) = params.offset {
+                    fallback_query.push(("offset", offset));
+                }
+                let raw: RawIllustsResponse = self
+                    .get_app_api("/v1/search/illust", &fallback_query)
+                    .await?;
+                Ok(raw.into())
+            }
+            Err(e) => Err(e),
+        }
     }
 
-    /// Autocompletes Pixiv tags (returns Japanese tag names alongside English translations).
+    /// Autocompletes Pixiv tags by combining:
+    /// 1. Pixiv's web tag-translation endpoint (`cps.php?keyword=...&lang=en`), which maps
+    ///    English/romanized names (e.g. "citlali") to Japanese tags ("シトラリ").
+    /// 2. App API `/v2/search/autocomplete` for direct Japanese/tag prefix matches.
     pub async fn autocomplete_tags(&self, word: &str) -> AppResult<Vec<Tag>> {
         let trimmed = word.trim();
         if trimmed.is_empty() {
             return Ok(Vec::new());
         }
-        let query = [
+
+        let cps_fut = async {
+            let resp = self
+                .client
+                .get("https://www.pixiv.net/rpc/cps.php")
+                .query(&[("keyword", trimmed), ("lang", "en")])
+                .send()
+                .await
+                .ok()?;
+            if !resp.status().is_success() {
+                return None;
+            }
+            resp.json::<RawCpsResponse>().await.ok()
+        };
+
+        let app_query = [
             ("word", trimmed.to_owned()),
             ("merge_plain_keyword_results", "true".to_owned()),
         ];
-        let raw: RawAutocompleteResponse = self
-            .get_app_api("/v1/search/autocomplete", &query)
-            .await?;
-        Ok(raw
-            .tags
-            .into_iter()
-            .map(|t| Tag {
-                name: t.name,
-                translated_name: t.translated_name,
-            })
-            .collect())
+        let app_fut = self.get_app_api::<RawAutocompleteResponse, _>(
+            "/v2/search/autocomplete",
+            &app_query,
+        );
+
+        let (cps_res, app_res) = tokio::join!(cps_fut, app_fut);
+
+        let mut merged = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+
+        if let Some(cps) = cps_res {
+            for c in cps.candidates {
+                if seen.insert(c.tag_name.clone()) {
+                    merged.push(Tag {
+                        name: c.tag_name,
+                        translated_name: c.tag_translation.filter(|s| !s.is_empty()),
+                    });
+                }
+            }
+        }
+
+        if let Ok(app) = app_res {
+            for t in app.tags {
+                if seen.insert(t.name.clone()) {
+                    merged.push(Tag {
+                        name: t.name,
+                        translated_name: t.translated_name,
+                    });
+                }
+            }
+        }
+
+        Ok(merged)
     }
 
     pub async fn get_recommended_illusts(

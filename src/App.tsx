@@ -22,12 +22,11 @@ import {
   setRankingMode,
   toggleBookmark,
 } from "./stores/feed";
-import { loadPresets } from "./stores/query";
+import { loadPresets, queryText } from "./stores/query";
 import { activeArtwork, openArtwork } from "./stores/viewer";
 
 const FEED_TABS: { id: FeedMode; label: string }[] = [
   { id: "recommended", label: "Home" },
-  { id: "search", label: "Search" },
   { id: "ranking", label: "Ranking" },
   { id: "bookmarks", label: "Bookmarks" },
 ];
@@ -61,7 +60,11 @@ export function App() {
   });
 
   const handleSearch = () => {
-    void loadFeed("search");
+    if (!queryText().trim()) {
+      void loadFeed("recommended");
+    } else {
+      void loadFeed("search");
+    }
   };
 
   return (
@@ -82,8 +85,12 @@ export function App() {
                     onClick={() => void loadFeed(tab.id)}
                     class="rounded-md px-3 py-1 text-xs font-medium transition-colors"
                     classList={{
-                      "bg-sky-500 text-white": feedMode() === tab.id,
-                      "text-neutral-400 hover:text-white": feedMode() !== tab.id,
+                      "bg-sky-500 text-white":
+                        feedMode() === tab.id ||
+                        (tab.id === "recommended" && feedMode() === "search"),
+                      "text-neutral-400 hover:text-white":
+                        feedMode() !== tab.id &&
+                        !(tab.id === "recommended" && feedMode() === "search"),
                     }}
                   >
                     {tab.label}

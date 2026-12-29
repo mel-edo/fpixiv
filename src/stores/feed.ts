@@ -1,6 +1,6 @@
 import { createEffect, createSignal } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
-import type { Artwork, PaginatedArtworks } from "./types";
+import type { Artwork, PaginatedArtworks, SearchSort } from "./types";
 import { localFilters, queryText, setQueryError } from "./query";
 import { buildPximgUrl } from "../utils/pximg";
 
@@ -9,6 +9,7 @@ export type RankingMode = "day" | "week" | "month" | "day_r18";
 
 const [feedMode, setFeedMode] = createSignal<FeedMode>("recommended");
 const [rankingMode, setRankingMode] = createSignal<RankingMode>("day");
+const [sortMode, setSortMode] = createSignal<SearchSort>("date_desc");
 const [rawArtworks, setRawArtworks] = createSignal<Artwork[]>([]);
 const [filteredArtworks, setFilteredArtworks] = createSignal<Artwork[]>([]);
 const [nextOffset, setNextOffset] = createSignal<string | null>(null);
@@ -25,6 +26,7 @@ createEffect(() => {
   const items = rawArtworks();
   const q = queryText();
   const filters = localFilters();
+  const sort = sortMode();
 
   if (filterTimer !== undefined) {
     clearTimeout(filterTimer);
@@ -45,7 +47,13 @@ createEffect(() => {
           filters,
         });
         if (runId === filterRunId) {
-          setFilteredArtworks(filtered);
+          const sorted =
+            sort === "popular_desc"
+              ? [...filtered].sort((a, b) => b.total_bookmarks - a.total_bookmarks)
+              : sort === "date_asc" && feedMode() !== "search"
+                ? [...filtered].reverse()
+                : filtered;
+          setFilteredArtworks(sorted);
           setQueryError(null);
         }
       } catch (err) {
@@ -88,7 +96,7 @@ async function fetchPage(offset: string | null): Promise<PaginatedArtworks> {
       search_target: localFilters().exact_tag_match
         ? "exact_match_for_tags"
         : "partial_match_for_tags",
-      sort: "date_desc",
+      sort: sortMode(),
       offset,
     },
   });
@@ -204,6 +212,8 @@ export {
   setFeedMode,
   rankingMode,
   setRankingMode,
+  sortMode,
+  setSortMode,
   rawArtworks,
   filteredArtworks,
   nextOffset,

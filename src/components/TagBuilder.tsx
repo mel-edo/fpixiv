@@ -15,8 +15,10 @@ import type {
   AspectFilter,
   PageFilter,
   SafetyFilter,
+  SearchSort,
   Tag,
 } from "../stores/types";
+import { loadFeed, feedMode, setSortMode, sortMode } from "../stores/feed";
 
 interface TagBuilderProps {
   onSearch: (query: string) => void;
@@ -129,9 +131,26 @@ export function TagBuilder(props: TagBuilderProps) {
             onInput={(e) => setQueryText(e.currentTarget.value)}
             onKeyDown={handleInputKeyDown}
             onBlur={() => setTimeout(() => setDropdownOpen(false), 150)}
-            placeholder='Boolean tags: landscape (cat OR fox) -ai_generated'
-            class="w-full rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-2 text-sm text-white placeholder-neutral-500 focus:border-sky-500 focus:outline-none font-mono"
+            placeholder='Search tags (English or Japanese): citlali, landscape, (cat OR fox) -ai_generated'
+            class="w-full rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-2 pr-8 text-sm text-white placeholder-neutral-500 focus:border-sky-500 focus:outline-none font-mono"
           />
+          <Show when={queryText().length > 0}>
+            <button
+              type="button"
+              onClick={() => {
+                setQueryText("");
+                setSuggestions([]);
+                setDropdownOpen(false);
+                if (feedMode() === "search") {
+                  void loadFeed("recommended");
+                }
+              }}
+              title="Clear search"
+              class="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1.5 py-0.5 text-xs text-neutral-400 hover:text-white"
+            >
+              ✕
+            </button>
+          </Show>
 
           <Show when={dropdownOpen() && suggestions().length > 0}>
             <div class="absolute left-0 right-0 top-full z-50 mt-1 max-h-64 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900 shadow-2xl">
@@ -160,6 +179,28 @@ export function TagBuilder(props: TagBuilderProps) {
             </div>
           </Show>
         </div>
+
+        <select
+          value={sortMode()}
+          onChange={(e) => {
+            setSortMode(e.currentTarget.value as SearchSort);
+            if (feedMode() === "search") {
+              props.onSearch(queryText());
+            }
+          }}
+          title="Sort order"
+          class="rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-2 text-xs text-neutral-200 focus:border-sky-500 focus:outline-none"
+        >
+          <option value="date_desc" class="bg-neutral-900 text-neutral-200">
+            Latest
+          </option>
+          <option value="popular_desc" class="bg-neutral-900 text-neutral-200">
+            Popular
+          </option>
+          <option value="date_asc" class="bg-neutral-900 text-neutral-200">
+            Oldest
+          </option>
+        </select>
 
         <button
           type="button"

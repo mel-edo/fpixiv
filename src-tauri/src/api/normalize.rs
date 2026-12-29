@@ -84,6 +84,19 @@ pub struct RawAutocompleteResponse {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct RawCpsResponse {
+    #[serde(default)]
+    pub candidates: Vec<RawCpsCandidate>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RawCpsCandidate {
+    pub tag_name: String,
+    #[serde(default)]
+    pub tag_translation: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct RawComment {
     pub id: u64,
     pub comment: String,
