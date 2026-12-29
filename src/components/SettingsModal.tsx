@@ -1,5 +1,10 @@
-import { Show, createEffect, createSignal, onCleanup } from "solid-js";
+import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
+import {
+  addBlacklistedTag,
+  blacklistedTags,
+  removeBlacklistedTag,
+} from "../stores/blacklist";
 
 interface CacheStats {
   l1_entries: number;
@@ -20,6 +25,8 @@ export function SettingsModal(props: SettingsModalProps) {
   const [stats, setStats] = createSignal<CacheStats | null>(null);
   const [concurrency, setConcurrency] = createSignal(4);
   const [statusMsg, setStatusMsg] = createSignal<string | null>(null);
+  const [newBlacklistTag, setNewBlacklistTag] = createSignal("");
+  const [showNerd, setShowNerd] = createSignal(false);
 
   const loadSettings = async () => {
     try {
@@ -60,6 +67,14 @@ export function SettingsModal(props: SettingsModalProps) {
     setStatusMsg(`L1 cleared; evicted ${evicted} L2 entries.`);
   };
 
+  const handleAddBlacklist = (e: Event) => {
+    e.preventDefault();
+    const val = newBlacklistTag().trim();
+    if (!val) return;
+    addBlacklistedTag(val);
+    setNewBlacklistTag("");
+  };
+
   return (
     <Show when={props.open}>
       <div
@@ -70,9 +85,7 @@ export function SettingsModal(props: SettingsModalProps) {
       >
         <div class="w-full max-w-md rounded-xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl space-y-5">
           <div class="flex items-center justify-between">
-            <h2 class="text-lg font-semibold text-white">
-              Performance & Cache
-            </h2>
+            <h2 class="text-lg font-semibold text-white">Settings</h2>
             <button
               type="button"
               onClick={props.onClose}
@@ -84,63 +97,139 @@ export function SettingsModal(props: SettingsModalProps) {
             </button>
           </div>
 
-          <div class="space-y-2">
-            <div class="flex items-center justify-between text-xs text-neutral-300">
-              <span>Prefetch Concurrency</span>
-              <span class="font-mono text-sky-400">{concurrency()} streams</span>
+          {/* Normal Settings: Blacklisted Tags */}
+          <div class="space-y-2.5">
+            <div>
+              <h3 class="text-xs font-semibold uppercase tracking-wider text-neutral-400">
+                Blacklisted Tags
+              </h3>
+              <p class="mt-0.5 text-[11px] text-neutral-500">
+                Artworks with these tags (English or Japanese) are always hidden.
+              </p>
             </div>
-            <input
-              type="range"
-              min={2}
-              max={8}
-              step={1}
-              value={concurrency()}
-              onInput={(e) =>
-                void handleConcurrencyChange(Number(e.currentTarget.value))
-              }
-              class="w-full accent-sky-500"
-            />
-            <p class="text-[11px] text-neutral-500">
-              Controls max parallel upstream downloads for P0–P3 prefetching (2–8).
-            </p>
-          </div>
 
-          <div class="rounded-lg border border-neutral-800 bg-neutral-950/70 p-3 space-y-2 text-xs">
-            <div class="font-medium text-neutral-300">Two-Tier Cache Usage</div>
-            <Show when={stats()}>
-              {(s) => (
-                <div class="grid grid-cols-3 gap-2 font-mono text-neutral-200">
-                  <div>
-                    <div class="text-[10px] text-neutral-500">L1 Items</div>
-                    <div>{s().l1_entries}</div>
-                  </div>
-                  <div>
-                    <div class="text-[10px] text-neutral-500">L1 Memory</div>
-                    <div>{formatMiB(s().l1_bytes)}</div>
-                  </div>
-                  <div>
-                    <div class="text-[10px] text-neutral-500">L2 Disk</div>
-                    <div>{formatMiB(s().l2_bytes)}</div>
-                  </div>
+            <form onSubmit={handleAddBlacklist} class="flex gap-2">
+              <input
+                type="text"
+                value={newBlacklistTag()}
+                onInput={(e) => setNewBlacklistTag(e.currentTarget.value)}
+                placeholder="e.g. gore, ai_generated, R-18G"
+                class="flex-1 rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:border-sky-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                class="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-400"
+              >
+                Add
+              </button>
+            </form>
+
+            <Show
+              when={blacklistedTags().length > 0}
+              fallback={
+                <div class="text-[11px] text-neutral-500">
+                  No blacklisted tags yet.
                 </div>
-              )}
+              }
+            >
+              <div class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                <For each={blacklistedTags()}>
+                  {(tag) => (
+                    <span class="inline-flex items-center gap-1 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-200">
+                      <span>{tag}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeBlacklistedTag(tag)}
+                        class="text-neutral-400 hover:text-red-400"
+                        title="Remove tag"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  )}
+                </For>
+              </div>
             </Show>
           </div>
 
-          <Show when={statusMsg()}>
-            <div class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
-              {statusMsg()}
-            </div>
-          </Show>
-
-          <div class="flex items-center justify-between pt-1">
+          {/* Collapsible Nerd Settings */}
+          <div class="border-t border-neutral-800 pt-3">
             <button
               type="button"
-              onClick={() => void handleEvictCache()}
-              class="rounded-lg border border-neutral-700 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800"
+              onClick={() => setShowNerd((v) => !v)}
+              class="flex w-full items-center justify-between text-xs font-medium text-neutral-400 hover:text-neutral-200"
             >
-              Clear L1 & Run L2 Eviction
+              <span>Nerd Settings (Cache & Prefetch)</span>
+              <span>{showNerd() ? "▾" : "▸"}</span>
             </button>
+
+            <Show when={showNerd()}>
+              <div class="mt-3 space-y-4">
+                <div class="space-y-2">
+                  <div class="flex items-center justify-between text-xs text-neutral-300">
+                    <span>Prefetch Concurrency</span>
+                    <span class="font-mono text-sky-400">
+                      {concurrency()} streams
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={2}
+                    max={8}
+                    step={1}
+                    value={concurrency()}
+                    onInput={(e) =>
+                      void handleConcurrencyChange(Number(e.currentTarget.value))
+                    }
+                    class="w-full accent-sky-500"
+                  />
+                  <p class="text-[11px] text-neutral-500">
+                    Max parallel upstream downloads for P0–P3 prefetching (2–8).
+                  </p>
+                </div>
+
+                <div class="rounded-lg border border-neutral-800 bg-neutral-950/70 p-3 space-y-2 text-xs">
+                  <div class="font-medium text-neutral-300">
+                    Two-Tier Cache Usage
+                  </div>
+                  <Show when={stats()}>
+                    {(s) => (
+                      <div class="grid grid-cols-3 gap-2 font-mono text-neutral-200">
+                        <div>
+                          <div class="text-[10px] text-neutral-500">L1 Items</div>
+                          <div>{s().l1_entries}</div>
+                        </div>
+                        <div>
+                          <div class="text-[10px] text-neutral-500">L1 Memory</div>
+                          <div>{formatMiB(s().l1_bytes)}</div>
+                        </div>
+                        <div>
+                          <div class="text-[10px] text-neutral-500">L2 Disk</div>
+                          <div>{formatMiB(s().l2_bytes)}</div>
+                        </div>
+                      </div>
+                    )}
+                  </Show>
+                </div>
+
+                <Show when={statusMsg()}>
+                  <div class="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+                    {statusMsg()}
+                  </div>
+                </Show>
+
+                <button
+                  type="button"
+                  onClick={() => void handleEvictCache()}
+                  class="w-full rounded-lg border border-neutral-700 px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800"
+                >
+                  Clear L1 & Run L2 Eviction
+                </button>
+              </div>
+            </Show>
+          </div>
+
+          <div class="flex justify-end pt-1">
             <button
               type="button"
               onClick={props.onClose}

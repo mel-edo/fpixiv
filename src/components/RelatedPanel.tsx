@@ -1,6 +1,15 @@
-import { For, Show, createEffect, createSignal } from "solid-js";
+import {
+  For,
+  Show,
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  onMount,
+} from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import type { Artwork, PaginatedArtworks } from "../stores/types";
+import { isArtworkBlacklisted } from "../stores/blacklist";
 import { buildPximgUrl } from "../utils/pximg";
 
 interface RelatedPanelProps {
@@ -10,11 +19,26 @@ interface RelatedPanelProps {
   inline?: boolean;
 }
 
+const GAP = 12;
+
 export function RelatedPanel(props: RelatedPanelProps) {
   const [items, setItems] = createSignal<Artwork[]>([]);
   const [nextOffset, setNextOffset] = createSignal<string | null>(null);
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+  const [gridWidth, setGridWidth] = createSignal(1024);
+
+  let gridRef: HTMLDivElement | undefined;
+
+  onMount(() => {
+    if (!gridRef) return;
+    setGridWidth(gridRef.clientWidth);
+    const ro = new ResizeObserver(() => {
+      if (gridRef) setGridWidth(gridRef.clientWidth);
+    });
+    ro.observe(gridRef);
+    onCleanup(() => ro.disconnect());
+  });
 
   const loadRelated = async (offset: string | null, append = false) => {
     setLoading(true);
@@ -24,11 +48,11 @@ export function RelatedPanel(props: RelatedPanelProps) {
         illustId: props.illustId,
         offset,
       });
-      setItems((prev) => (append ? [...prev, ...page.items] : page.items));
+      const clean = page.items.filter((a) => !isArtworkBlacklisted(a));
+      setItems((prev) => (append ? [...prev, ...clean] : clean));
       setNextOffset(page.next_offset);
 
-      // Prefetch top 8 related thumbnails in the background at P3 priority
-      const topBatch = page.items.slice(0, 8).flatMap((art) => {
+      const topBatch = clean.slice(0, 8).flatMap((art) => {
         const p0 = art.pages[0];
         if (!p0) return [];
         const url = p0.medium || p0.square_medium;
@@ -57,6 +81,35 @@ export function RelatedPanel(props: RelatedPanelProps) {
     void loadRelated(null, false);
   });
 
+  // Static JS-positioned masonry (identical to VirtualGrid, zero CSS column reflow lag)
+  const masonry = createMemo(() => {
+    const width = Math.max(240, gridWidth());
+    const cols = props.inline
+      ? Math.max(2, Math.floor((width + GAP) / (210 + GAP)))
+      : 2;
+    const colWidth = Math.floor((width - GAP * (cols - 1)) / cols);
+    const colHeights = new Array<number>(cols).fill(0);
+
+    const cards = items().map((art) => {
+      let shortest = 0;
+      for (let i = 1; i < cols; i++) {
+        if (colHeights[i] < colHeights[shortest]) shortest = i;
+      }
+      const ratio = art.width > 0 ? art.height / art.width : 1;
+      const clamped = Math.min(2.4, Math.max(0.45, ratio));
+      const height = Math.round(colWidth * clamped);
+      const x = shortest * (colWidth + GAP);
+      const y = colHeights[shortest];
+      colHeights[shortest] = y + height + GAP;
+      return { art, x, y, width: colWidth, height };
+    });
+
+    return {
+      cards,
+      totalHeight: Math.max(...colHeights, 0),
+    };
+  });
+
   return (
     <aside
       class={
@@ -72,7 +125,13 @@ export function RelatedPanel(props: RelatedPanelProps) {
             : "flex items-center justify-between border-b border-neutral-800 px-4 py-3"
         }
       >
-        <h3 class={props.inline ? "text-sm font-semibold text-white" : "font-semibold text-white"}>
+        <h3
+          class={
+            props.inline
+              ? "text-sm font-semibold text-white"
+              : "font-semibold text-white"
+          }
+        >
           Related Artworks
         </h3>
         <Show when={!props.inline && props.onClose}>
@@ -100,39 +159,43 @@ export function RelatedPanel(props: RelatedPanelProps) {
         </Show>
 
         <div
-          class={
-            props.inline
-              ? "columns-2 sm:columns-3 md:columns-4 lg:columns-5 gap-3"
-              : "columns-2 gap-2"
-          }
+          ref={gridRef}
+          class="relative w-full"
+          style={{ height: `${masonry().totalHeight}px` }}
         >
-          <For each={items()}>
-            {(art) => {
-              const p0 = art.pages[0];
+          <For each={masonry().cards}>
+            {(card) => {
+              const p0 = card.art.pages[0];
               const src = p0
-                ? buildPximgUrl(art.id, 0, "medium", p0.medium || p0.square_medium)
+                ? buildPximgUrl(
+                    card.art.id,
+                    0,
+                    "medium",
+                    p0.medium || p0.square_medium,
+                  )
                 : "";
-              const ratio = art.width > 0 ? art.height / art.width : 1;
-              const clampedRatio = Math.min(2.6, Math.max(0.4, ratio));
               return (
                 <button
                   type="button"
-                  onClick={() => props.onSelectArtwork(art)}
-                  class="group relative mb-3 block w-full break-inside-avoid overflow-hidden rounded-lg border border-neutral-800 bg-neutral-950 text-left"
+                  onClick={() => props.onSelectArtwork(card.art)}
+                  class="group absolute overflow-hidden rounded-lg border border-neutral-800/80 bg-neutral-900 text-left"
                   style={{
-                    "aspect-ratio": `1 / ${clampedRatio}`,
+                    transform: `translate3d(${card.x}px, ${card.y}px, 0)`,
+                    width: `${card.width}px`,
+                    height: `${card.height}px`,
+                    contain: "layout style paint",
                   }}
                 >
                   <img
                     src={src}
-                    alt={art.title}
+                    alt={card.art.title}
                     loading="lazy"
                     decoding="async"
-                    class="h-full w-full object-cover group-hover:scale-105 transition-transform duration-150"
+                    class="h-full w-full object-cover"
                   />
-                  <Show when={art.page_count > 1}>
-                    <span class="absolute top-1.5 right-1.5 rounded bg-black/75 px-1 py-0.5 text-[10px] font-semibold text-white">
-                      {art.page_count}P
+                  <Show when={card.art.page_count > 1}>
+                    <span class="absolute top-1.5 right-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                      {card.art.page_count}P
                     </span>
                   </Show>
                 </button>

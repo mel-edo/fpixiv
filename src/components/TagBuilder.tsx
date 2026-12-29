@@ -1,7 +1,6 @@
 import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  appendTagToQuery,
   deletePreset,
   localFilters,
   presets,
@@ -19,6 +18,7 @@ import type {
   Tag,
 } from "../stores/types";
 import { loadFeed, feedMode, setSortMode, sortMode } from "../stores/feed";
+import { Dropdown } from "./Dropdown";
 
 interface TagBuilderProps {
   onSearch: (query: string) => void;
@@ -180,36 +180,21 @@ export function TagBuilder(props: TagBuilderProps) {
           </Show>
         </div>
 
-        <select
+        <Dropdown
           value={sortMode()}
-          onChange={(e) => {
-            setSortMode(e.currentTarget.value as SearchSort);
+          onChange={(val) => {
+            setSortMode(val as SearchSort);
             if (feedMode() === "search") {
               props.onSearch(queryText());
             }
           }}
           title="Sort order"
-          class="rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-2 text-xs text-neutral-200 focus:border-sky-500 focus:outline-none"
-        >
-          <option value="date_desc" class="bg-neutral-900 text-neutral-200">
-            Latest
-          </option>
-          <option value="popular_desc" class="bg-neutral-900 text-neutral-200">
-            Popular
-          </option>
-          <option value="date_asc" class="bg-neutral-900 text-neutral-200">
-            Oldest
-          </option>
-        </select>
-
-        <button
-          type="button"
-          onClick={() => appendTagToQuery("OR", "and")}
-          title="Insert OR operator"
-          class="rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-2 text-xs font-mono text-neutral-300 hover:bg-neutral-800"
-        >
-          OR
-        </button>
+          options={[
+            { value: "date_desc", label: "Latest" },
+            { value: "popular_desc", label: "Popular" },
+            { value: "date_asc", label: "Oldest" },
+          ]}
+        />
 
         <button
           type="button"

@@ -58,6 +58,8 @@ export function Viewer(props: ViewerProps) {
   let panStartY = 0;
   let stageRef: HTMLDivElement | undefined;
   let scrollRef: HTMLDivElement | undefined;
+  let hScrollRef: HTMLDivElement | undefined;
+  let syncingFromScroll = false;
 
   const resetZoom = () => {
     setScale(1);
@@ -77,6 +79,20 @@ export function Viewer(props: ViewerProps) {
     artwork().id;
     if (scrollRef) {
       scrollRef.scrollTop = 0;
+    }
+    if (hScrollRef) {
+      hScrollRef.scrollLeft = 0;
+    }
+  });
+
+  // Sync horizontal multi-page container when currentPage changes via keyboard/PrefetchBar
+  createEffect(() => {
+    const page = currentPage();
+    if (hScrollRef && !syncingFromScroll && viewMode() === "single") {
+      const targetLeft = page * hScrollRef.clientWidth;
+      if (Math.abs(hScrollRef.scrollLeft - targetLeft) > 8) {
+        hScrollRef.scrollTo({ left: targetLeft, behavior: "smooth" });
+      }
     }
   });
 
@@ -448,27 +464,90 @@ export function Viewer(props: ViewerProps) {
                 "cursor-grabbing": dragging(),
               }}
             >
-              <Show when={currentPageUrls()}>
-                {(urls) => (
-                  <div
-                    class="flex items-center justify-center will-change-transform"
-                    style={{
-                      transform: `translate3d(${panX()}px, ${panY()}px, 0) scale(${scale()})`,
-                      "max-width": "100%",
-                      "max-height": "100%",
-                      "aspect-ratio": `${artwork().width} / ${Math.max(1, artwork().height)}`,
-                    }}
-                  >
-                    <ProgressiveImage
-                      illustId={artwork().id}
-                      page={currentPage()}
-                      urls={urls()}
-                      targetTier={viewerQuality()}
-                      alt={artwork().title}
-                      class="max-h-[calc(100vh-3.5rem)] max-w-full object-contain select-none"
-                    />
-                  </div>
-                )}
+              <Show
+                when={artwork().page_count > 1 && scale() <= 1}
+                fallback={
+                  <Show when={currentPageUrls()}>
+                    {(urls) => (
+                      <div
+                        class="flex items-center justify-center will-change-transform"
+                        style={{
+                          transform: `translate3d(${panX()}px, ${panY()}px, 0) scale(${scale()})`,
+                          "max-width": "100%",
+                          "max-height": "100%",
+                          "aspect-ratio": `${artwork().width} / ${Math.max(1, artwork().height)}`,
+                        }}
+                      >
+                        <ProgressiveImage
+                          illustId={artwork().id}
+                          page={currentPage()}
+                          urls={urls()}
+                          targetTier={viewerQuality()}
+                          alt={artwork().title}
+                          class="max-h-[calc(100vh-3.5rem)] max-w-full object-contain select-none"
+                        />
+                      </div>
+                    )}
+                  </Show>
+                }
+              >
+                {/* Horizontal left-to-right multi-page carousel */}
+                <div
+                  ref={hScrollRef}
+                  onScroll={() => {
+                    if (!hScrollRef || hScrollRef.clientWidth === 0) return;
+                    const idx = Math.round(
+                      hScrollRef.scrollLeft / hScrollRef.clientWidth,
+                    );
+                    if (
+                      idx !== currentPage() &&
+                      idx >= 0 &&
+                      idx < artwork().page_count
+                    ) {
+                      syncingFromScroll = true;
+                      setCurrentPage(idx);
+                      requestAnimationFrame(() => {
+                        syncingFromScroll = false;
+                      });
+                    }
+                  }}
+                  onClick={(e) => {
+                    if (e.target === e.currentTarget) closeViewer();
+                  }}
+                  class="flex h-full w-full overflow-x-auto overflow-y-hidden snap-x snap-mandatory"
+                >
+                  <For each={artwork().pages}>
+                    {(pageUrls, idx) => (
+                      <div
+                        onClick={(e) => {
+                          if (e.target === e.currentTarget) closeViewer();
+                        }}
+                        class="flex h-full w-full shrink-0 snap-center items-center justify-center px-12"
+                      >
+                        <Show
+                          when={Math.abs(idx() - currentPage()) <= 3}
+                          fallback={
+                            <div
+                              class="max-h-[calc(100vh-3.5rem)] w-full max-w-3xl bg-neutral-900/40 rounded"
+                              style={{
+                                "aspect-ratio": `${artwork().width} / ${Math.max(1, artwork().height)}`,
+                              }}
+                            />
+                          }
+                        >
+                          <ProgressiveImage
+                            illustId={artwork().id}
+                            page={idx()}
+                            urls={pageUrls}
+                            targetTier={viewerQuality()}
+                            alt={`${artwork().title} p${idx() + 1}`}
+                            class="max-h-[calc(100vh-3.5rem)] max-w-full object-contain select-none"
+                          />
+                        </Show>
+                      </div>
+                    )}
+                  </For>
+                </div>
               </Show>
 
               {/* Left / Right clickable zones */}

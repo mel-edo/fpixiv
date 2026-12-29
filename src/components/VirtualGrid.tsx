@@ -27,8 +27,8 @@ interface PositionedCard {
 
 const GAP = 12;
 const PADDING = 16;
-const OVERSCAN_PX = 1000;
-const SCROLL_BUCKET_PX = 120;
+const OVERSCAN_PX = 1400;
+const SCROLL_BUCKET_PX = 240;
 
 // Track already-decoded artwork IDs so re-entering cards appear instantly without re-fading.
 const decodedCardIds = new Set<number>();
@@ -222,10 +222,10 @@ function GridCard(props: GridCardProps) {
         alt={props.card.artwork.title}
         decoding="async"
         onLoad={handleLoad}
-        class="h-full w-full object-cover transition-opacity duration-150"
+        class="h-full w-full object-cover"
         classList={{
           "opacity-100": decoded(),
-          "opacity-0": !decoded(),
+          "opacity-0 transition-opacity duration-150": !decoded(),
         }}
       />
 
@@ -259,7 +259,7 @@ function GridCard(props: GridCardProps) {
             e.stopPropagation();
             props.onToggleBookmark(props.card.artwork);
           }}
-          class="shrink-0 rounded-full p-1.5 text-xs transition-colors"
+          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs leading-none transition-colors"
           classList={{
             "bg-rose-500 text-white": props.card.artwork.is_bookmarked,
             "bg-black/60 text-neutral-200 hover:bg-rose-500/80":

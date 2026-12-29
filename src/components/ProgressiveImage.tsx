@@ -2,6 +2,9 @@ import { createEffect, createSignal } from "solid-js";
 import type { PageUrls } from "../stores/types";
 import { type SizeTier, buildPximgUrl } from "../utils/pximg";
 
+// Remembers hi-res URLs already decoded in this session so page switches never re-blur.
+const decodedHiResUrls = new Set<string>();
+
 interface ProgressiveImageProps {
   illustId: number;
   page: number;
@@ -14,9 +17,9 @@ interface ProgressiveImageProps {
 
 /**
  * Progressive "blur-up" / instant-swap image:
- * 1. Immediately renders the already-cached `medium` thumbnail at 0ms.
- * 2. Simultaneously fetches `large` (or `original`) and calls `await img.decode()`
- *    off the render path before swapping `src` in a single frame.
+ * 1. If hi-res URL was already decoded, renders it immediately at 0ms with zero blur.
+ * 2. Otherwise renders cached `medium` at 0ms, fetches `large` (or `original`),
+ *    calls `await img.decode()`, and swaps in a single frame.
  */
 export function ProgressiveImage(props: ProgressiveImageProps) {
   const mediumSrc = () =>
@@ -36,19 +39,27 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
     return buildPximgUrl(props.illustId, props.page, tier, raw);
   };
 
-  const [displaySrc, setDisplaySrc] = createSignal(mediumSrc());
-  const [upgraded, setUpgraded] = createSignal(false);
+  const initialHiRes = targetSrc();
+  const [displaySrc, setDisplaySrc] = createSignal(
+    decodedHiResUrls.has(initialHiRes) ? initialHiRes : mediumSrc(),
+  );
+  const [upgraded, setUpgraded] = createSignal(
+    decodedHiResUrls.has(initialHiRes),
+  );
 
   createEffect(() => {
     const med = mediumSrc();
     const hiRes = targetSrc();
-    setDisplaySrc(med);
-    setUpgraded(false);
 
-    if (!hiRes || hiRes === med) {
+    if (!hiRes || hiRes === med || decodedHiResUrls.has(hiRes)) {
+      if (hiRes) decodedHiResUrls.add(hiRes);
+      setDisplaySrc(hiRes || med);
       setUpgraded(true);
       return;
     }
+
+    setDisplaySrc(med);
+    setUpgraded(false);
 
     let cancelled = false;
     const loader = new Image();
@@ -56,18 +67,27 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
 
     const commitSwap = () => {
       if (cancelled) return;
+      decodedHiResUrls.add(hiRes);
       setDisplaySrc(hiRes);
       setUpgraded(true);
     };
 
-    loader.onload = () => {
-      if (cancelled) return;
+    if (loader.complete && loader.naturalWidth > 0) {
       if (typeof loader.decode === "function") {
         loader.decode().then(commitSwap).catch(commitSwap);
       } else {
         commitSwap();
       }
-    };
+    } else {
+      loader.onload = () => {
+        if (cancelled) return;
+        if (typeof loader.decode === "function") {
+          loader.decode().then(commitSwap).catch(commitSwap);
+        } else {
+          commitSwap();
+        }
+      };
+    }
 
     return () => {
       cancelled = true;

@@ -2,10 +2,18 @@ import { createEffect, createSignal } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import type { Artwork, PaginatedArtworks, SearchSort } from "./types";
 import { localFilters, queryText, setQueryError } from "./query";
+import { blacklistedTags, isArtworkBlacklisted } from "./blacklist";
 import { buildPximgUrl } from "../utils/pximg";
 
 export type FeedMode = "recommended" | "search" | "ranking" | "bookmarks";
 export type RankingMode = "day" | "week" | "month" | "day_r18";
+
+interface CachedFeed {
+  items: Artwork[];
+  nextOffset: string | null;
+}
+
+const feedCache = new Map<string, CachedFeed>();
 
 const [feedMode, setFeedMode] = createSignal<FeedMode>("recommended");
 const [rankingMode, setRankingMode] = createSignal<RankingMode>("day");
@@ -18,15 +26,22 @@ const [initialImagesReady, setInitialImagesReady] = createSignal(false);
 const [feedLoadingMore, setFeedLoadingMore] = createSignal(false);
 const [feedError, setFeedError] = createSignal<string | null>(null);
 
+function cacheKeyFor(mode: FeedMode): string {
+  if (mode === "ranking") return `ranking:${rankingMode()}`;
+  if (mode === "search") return `search:${queryText().trim()}:${sortMode()}`;
+  return mode;
+}
+
 let filterRunId = 0;
 let filterTimer: ReturnType<typeof setTimeout> | undefined;
 
-// Debounce local AST filtering when typing in the query bar so the grid never flickers per keystroke.
+// Debounce local AST filtering + blacklist + sort so typing never flickers the grid.
 createEffect(() => {
   const items = rawArtworks();
   const q = queryText();
   const filters = localFilters();
   const sort = sortMode();
+  const _blacklist = blacklistedTags();
 
   if (filterTimer !== undefined) {
     clearTimeout(filterTimer);
@@ -41,8 +56,13 @@ createEffect(() => {
     const runId = ++filterRunId;
     void (async () => {
       try {
+        const afterBlacklist =
+          _blacklist.length > 0
+            ? items.filter((a) => !isArtworkBlacklisted(a))
+            : items;
+
         const filtered = await invoke<Artwork[]>("filter_artworks_local", {
-          artworks: items,
+          artworks: afterBlacklist,
           queryText: q,
           filters,
         });
@@ -58,7 +78,6 @@ createEffect(() => {
         }
       } catch (err) {
         if (runId === filterRunId) {
-          // While user is mid-typing (e.g. "(cat"), keep existing items without flickering
           setQueryError(String(err));
         }
       }
@@ -86,7 +105,6 @@ async function fetchPage(offset: string | null): Promise<PaginatedArtworks> {
     });
   }
 
-  // Hybrid search: extract positive base terms for Pixiv server API
   const serverWord = await invoke<string>("build_server_query", {
     queryText: queryText(),
   });
@@ -102,18 +120,32 @@ async function fetchPage(offset: string | null): Promise<PaginatedArtworks> {
   });
 }
 
-export async function loadFeed(mode?: FeedMode) {
+export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
+  const targetMode = mode ?? feedMode();
   if (mode) {
     setFeedMode(mode);
   }
+
+  const key = cacheKeyFor(targetMode);
+  if (!forceRefresh) {
+    const cached = feedCache.get(key);
+    if (cached && cached.items.length > 0) {
+      setRawArtworks(cached.items);
+      setNextOffset(cached.nextOffset);
+      setFeedError(null);
+      setFeedLoading(false);
+      return;
+    }
+  }
+
   setFeedLoading(true);
   setFeedError(null);
   try {
     const page = await fetchPage(null);
     setRawArtworks(page.items);
     setNextOffset(page.next_offset);
+    feedCache.set(key, { items: page.items, nextOffset: page.next_offset });
 
-    // Pre-decode the first 10 visible thumbnails before dismissing startup splash
     if (!initialImagesReady()) {
       const preload = Promise.all(
         page.items.slice(0, 10).map(
@@ -161,7 +193,12 @@ export async function loadMoreFeed() {
     setRawArtworks((prev) => {
       const seen = new Set(prev.map((a) => a.id));
       const fresh = page.items.filter((a) => !seen.has(a.id));
-      return [...prev, ...fresh];
+      const merged = [...prev, ...fresh];
+      feedCache.set(cacheKeyFor(feedMode()), {
+        items: merged,
+        nextOffset: page.next_offset,
+      });
+      return merged;
     });
     setNextOffset(page.next_offset);
   } catch (err) {
@@ -185,14 +222,17 @@ export async function toggleBookmark(artwork: Artwork) {
     );
 
   setRawArtworks(updateList);
+  for (const [k, cached] of feedCache.entries()) {
+    feedCache.set(k, { ...cached, items: updateList(cached.items) });
+  }
+
   try {
     await invoke("set_bookmark", {
       illustId: artwork.id,
       bookmarked: nextState,
     });
   } catch (err) {
-    // Revert optimistic update on failure
-    setRawArtworks((list) =>
+    const revertList = (list: Artwork[]) =>
       list.map((a) =>
         a.id === artwork.id
           ? {
@@ -201,8 +241,11 @@ export async function toggleBookmark(artwork: Artwork) {
               total_bookmarks: artwork.total_bookmarks,
             }
           : a,
-      ),
-    );
+      );
+    setRawArtworks(revertList);
+    for (const [k, cached] of feedCache.entries()) {
+      feedCache.set(k, { ...cached, items: revertList(cached.items) });
+    }
     setFeedError(String(err));
   }
 }

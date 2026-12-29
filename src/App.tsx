@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createSignal, onMount } from "solid-js";
 import { AuthModal } from "./components/AuthModal";
+import { Dropdown } from "./components/Dropdown";
 import { SettingsModal } from "./components/SettingsModal";
 import { StartupSplash } from "./components/StartupSplash";
 import { TagBuilder } from "./components/TagBuilder";
@@ -100,19 +101,20 @@ export function App() {
             </nav>
 
             <Show when={feedMode() === "ranking"}>
-              <select
+              <Dropdown
                 value={rankingMode()}
-                onChange={(e) => {
-                  setRankingMode(e.currentTarget.value as RankingMode);
+                onChange={(val) => {
+                  setRankingMode(val as RankingMode);
                   void loadFeed("ranking");
                 }}
-                class="rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1.5 text-xs text-neutral-200 focus:border-sky-500 focus:outline-none"
-              >
-                <option value="day" class="bg-neutral-900 text-neutral-200">Daily</option>
-                <option value="week" class="bg-neutral-900 text-neutral-200">Weekly</option>
-                <option value="month" class="bg-neutral-900 text-neutral-200">Monthly</option>
-                <option value="day_r18" class="bg-neutral-900 text-neutral-200">Daily R-18</option>
-              </select>
+                title="Ranking period"
+                options={[
+                  { value: "day", label: "Daily" },
+                  { value: "week", label: "Weekly" },
+                  { value: "month", label: "Monthly" },
+                  { value: "day_r18", label: "Daily R-18" },
+                ]}
+              />
             </Show>
           </div>
 
@@ -178,7 +180,7 @@ export function App() {
 
       {/* Virtualized Feed Grid (kept mounted to preserve exact scroll position) */}
       <Show
-        when={!feedLoading()}
+        when={!feedLoading() || !initialImagesReady()}
         fallback={
           <div class="flex flex-1 items-center justify-center text-sm text-neutral-500">
             Loading artworks...
