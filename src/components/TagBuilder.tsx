@@ -24,12 +24,60 @@ interface TagBuilderProps {
   onSearch: (query: string) => void;
 }
 
+const SEARCH_HISTORY_KEY = "fpixiv_search_history";
+
+function loadSearchHistory(): string[] {
+  try {
+    const raw = localStorage.getItem(SEARCH_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((s): s is string => typeof s === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 export function TagBuilder(props: TagBuilderProps) {
   const [presetName, setPresetName] = createSignal("");
   const [showFilters, setShowFilters] = createSignal(false);
   const [suggestions, setSuggestions] = createSignal<Tag[]>([]);
   const [activeIdx, setActiveIdx] = createSignal(-1);
   const [dropdownOpen, setDropdownOpen] = createSignal(false);
+  const [focused, setFocused] = createSignal(false);
+  const [recentSearches, setRecentSearches] = createSignal<string[]>(
+    loadSearchHistory(),
+  );
+
+  const recordSearchHistory = (q: string) => {
+    const trimmed = q.trim();
+    if (!trimmed) return;
+    setRecentSearches((prev) => {
+      const next = [trimmed, ...prev.filter((item) => item !== trimmed)].slice(
+        0,
+        15,
+      );
+      try {
+        localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const removeSearchHistory = (q: string) => {
+    setRecentSearches((prev) => {
+      const next = prev.filter((item) => item !== q);
+      try {
+        localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   let acTimer: ReturnType<typeof setTimeout> | undefined;
   let acRunId = 0;
@@ -89,6 +137,7 @@ export function TagBuilder(props: TagBuilderProps) {
     setQueryText(replaced);
     setDropdownOpen(false);
     setSuggestions([]);
+    recordSearchHistory(replaced);
     props.onSearch(replaced);
   };
 
@@ -111,6 +160,8 @@ export function TagBuilder(props: TagBuilderProps) {
   const handleSubmit = (e: Event) => {
     e.preventDefault();
     setDropdownOpen(false);
+    setFocused(false);
+    recordSearchHistory(queryText());
     props.onSearch(queryText());
   };
 
@@ -131,7 +182,13 @@ export function TagBuilder(props: TagBuilderProps) {
             value={queryText()}
             onInput={(e) => setQueryText(e.currentTarget.value)}
             onKeyDown={handleInputKeyDown}
-            onBlur={() => setTimeout(() => setDropdownOpen(false), 150)}
+            onFocus={() => setFocused(true)}
+            onBlur={() =>
+              setTimeout(() => {
+                setDropdownOpen(false);
+                setFocused(false);
+              }, 150)
+            }
             placeholder='Search tags (English or Japanese): citlali, landscape, (cat OR fox) -ai_generated'
             class="w-full rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-2 pr-8 text-sm text-white placeholder-neutral-500 focus:border-sky-500 focus:outline-none font-mono"
           />
@@ -153,30 +210,83 @@ export function TagBuilder(props: TagBuilderProps) {
             </button>
           </Show>
 
-          <Show when={dropdownOpen() && suggestions().length > 0}>
+          <Show
+            when={
+              (dropdownOpen() && suggestions().length > 0) ||
+              (focused() && recentSearches().length > 0 && !queryText().trim())
+            }
+          >
             <div class="absolute left-0 right-0 top-full z-50 mt-1 max-h-64 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900 shadow-2xl">
-              <For each={suggestions()}>
-                {(tag, idx) => (
-                  <button
-                    type="button"
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      applySuggestion(tag);
-                    }}
-                    class="flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors"
-                    classList={{
-                      "bg-sky-500/20 text-white": activeIdx() === idx(),
-                      "text-neutral-200 hover:bg-neutral-800":
-                        activeIdx() !== idx(),
-                    }}
-                  >
-                    <span class="font-medium text-sky-300">#{tag.name}</span>
-                    <Show when={tag.translated_name}>
-                      <span class="text-neutral-400">{tag.translated_name}</span>
-                    </Show>
-                  </button>
-                )}
-              </For>
+              <Show when={dropdownOpen() && suggestions().length > 0}>
+                <For each={suggestions()}>
+                  {(tag, idx) => (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        applySuggestion(tag);
+                      }}
+                      class="flex w-full items-center justify-between px-3 py-2 text-left text-xs transition-colors"
+                      classList={{
+                        "bg-sky-500/20 text-white": activeIdx() === idx(),
+                        "text-neutral-200 hover:bg-neutral-800":
+                          activeIdx() !== idx(),
+                      }}
+                    >
+                      <span class="font-medium text-sky-300">#{tag.name}</span>
+                      <Show when={tag.translated_name}>
+                        <span class="text-neutral-400">
+                          {tag.translated_name}
+                        </span>
+                      </Show>
+                    </button>
+                  )}
+                </For>
+              </Show>
+
+              <Show
+                when={
+                  focused() &&
+                  recentSearches().length > 0 &&
+                  (!dropdownOpen() || suggestions().length === 0)
+                }
+              >
+                <div class="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-500 border-b border-neutral-800/70">
+                  Recent Searches
+                </div>
+                <For each={recentSearches()}>
+                  {(term) => (
+                    <div class="flex items-center justify-between px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800">
+                      <button
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setQueryText(term);
+                          setFocused(false);
+                          setDropdownOpen(false);
+                          recordSearchHistory(term);
+                          props.onSearch(term);
+                        }}
+                        class="flex-1 truncate text-left font-mono"
+                      >
+                        {term}
+                      </button>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          removeSearchHistory(term);
+                        }}
+                        class="ml-2 text-neutral-500 hover:text-red-400"
+                        title="Remove from history"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )}
+                </For>
+              </Show>
             </div>
           </Show>
         </div>

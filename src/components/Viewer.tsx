@@ -543,11 +543,9 @@ export function Viewer(props: ViewerProps) {
                             setCurrentPage(idx());
                           }
                         }}
-                        class="flex h-[calc(100vh-4.5rem)] shrink-0 snap-center items-center justify-center transition-opacity duration-150"
+                        class="flex h-[calc(100vh-4.5rem)] shrink-0 snap-center items-center justify-center"
                         classList={{
-                          "opacity-100": idx() === currentPage(),
-                          "opacity-55 hover:opacity-90 cursor-pointer":
-                            idx() !== currentPage(),
+                          "cursor-pointer": idx() !== currentPage(),
                         }}
                       >
                         <Show
