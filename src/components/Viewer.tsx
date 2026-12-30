@@ -11,11 +11,14 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Artwork, Tag } from "../stores/types";
 import {
   activeArtwork,
+  clearViewerQueue,
   closeViewer,
   currentPage,
   goBackArtwork,
   historyStack,
   openArtwork,
+  popNextQueued,
+  removeFromQueue,
   setCurrentPage,
   setShowComments,
   setShowMetadata,
@@ -28,6 +31,7 @@ import {
   showRelated,
   viewMode,
   viewerQuality,
+  viewerQueue,
   zenMode,
 } from "../stores/viewer";
 import { toggleBookmark } from "../stores/feed";
@@ -36,6 +40,7 @@ import { ProgressiveImage } from "./ProgressiveImage";
 import { CommentsDrawer } from "./CommentsDrawer";
 import { PrefetchBar } from "./PrefetchBar";
 import { RelatedPanel } from "./RelatedPanel";
+import { buildPximgUrl } from "../utils/pximg";
 
 interface ViewerProps {
   artworks: Artwork[];
@@ -51,6 +56,7 @@ export function Viewer(props: ViewerProps) {
   const [panX, setPanX] = createSignal(0);
   const [panY, setPanY] = createSignal(0);
   const [dragging, setDragging] = createSignal(false);
+  const [queueOpen, setQueueOpen] = createSignal(false);
 
   let dragStartX = 0;
   let dragStartY = 0;
@@ -162,6 +168,11 @@ export function Viewer(props: ViewerProps) {
   const goNext = () => {
     if (currentPage() + 1 < artwork().page_count) {
       setCurrentPage((p) => p + 1);
+      return;
+    }
+    const queued = popNextQueued();
+    if (queued) {
+      openArtwork(queued, 0, true);
       return;
     }
     const idx = props.artworks.findIndex((a) => a.id === artwork().id);
@@ -341,6 +352,80 @@ export function Viewer(props: ViewerProps) {
           </div>
 
           <div class="flex items-center gap-2 shrink-0">
+            <Show when={viewerQueue().length > 0}>
+              <div class="relative">
+                <button
+                  type="button"
+                  onClick={() => setQueueOpen((o) => !o)}
+                  class="rounded-lg border border-sky-500/50 bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/25"
+                  title="Up Next Queue (Right arrow / click to view)"
+                >
+                  Queue ({viewerQueue().length})
+                </button>
+                <Show when={queueOpen()}>
+                  <div class="absolute right-0 top-full z-50 mt-2 w-64 rounded-xl border border-neutral-800 bg-neutral-900 p-2 shadow-2xl space-y-1.5">
+                    <div class="flex items-center justify-between px-1 pb-1 border-b border-neutral-800 text-[11px] text-neutral-400">
+                      <span>Up Next</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clearViewerQueue();
+                          setQueueOpen(false);
+                        }}
+                        class="text-neutral-500 hover:text-red-400"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                    <div class="max-h-60 overflow-y-auto space-y-1">
+                      <For each={viewerQueue()}>
+                        {(item) => (
+                          <div class="flex items-center gap-2 rounded-lg p-1 hover:bg-neutral-800">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                removeFromQueue(item.id);
+                                setQueueOpen(false);
+                                openArtwork(item, 0, true);
+                              }}
+                              class="flex flex-1 items-center gap-2 min-w-0 text-left"
+                            >
+                              <img
+                                src={
+                                  item.pages[0]
+                                    ? buildPximgUrl(
+                                        item.id,
+                                        0,
+                                        "square_medium",
+                                        item.pages[0].square_medium ||
+                                          item.pages[0].medium,
+                                      )
+                                    : ""
+                                }
+                                alt={item.title}
+                                class="h-8 w-8 shrink-0 rounded object-cover"
+                              />
+                              <span class="truncate text-xs text-neutral-200">
+                                {item.title}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeFromQueue(item.id)}
+                              class="px-1 text-neutral-500 hover:text-red-400 text-xs"
+                              title="Remove from queue"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </div>
+                </Show>
+              </div>
+            </Show>
+
             <Show when={artwork().page_count > 1}>
               <span class="rounded bg-neutral-800 px-2 py-1 font-mono text-xs text-neutral-300">
                 {currentPage() + 1} / {artwork().page_count}

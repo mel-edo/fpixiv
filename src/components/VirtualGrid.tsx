@@ -9,6 +9,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import type { Artwork } from "../stores/types";
 import { uiZoom } from "../stores/ui";
+import { enqueueArtwork } from "../stores/viewer";
 import { getR18Label } from "../utils/artwork";
 import { buildPximgUrl } from "../utils/pximg";
 import { BoundedSet } from "../utils/lruSet";
@@ -279,7 +280,20 @@ function GridCard(props: GridCardProps) {
 
   return (
     <div
-      onClick={() => props.onSelect(props.card.artwork)}
+      onClick={(e) => {
+        if (e.ctrlKey || e.metaKey) {
+          e.preventDefault();
+          enqueueArtwork(props.card.artwork);
+          return;
+        }
+        props.onSelect(props.card.artwork);
+      }}
+      onAuxClick={(e) => {
+        if (e.button === 1) {
+          e.preventDefault();
+          enqueueArtwork(props.card.artwork);
+        }
+      }}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       class="group absolute overflow-hidden rounded-lg bg-neutral-900 border border-neutral-800/70 cursor-pointer"
@@ -329,10 +343,16 @@ function GridCard(props: GridCardProps) {
         </Show>
       </div>
 
-      {/* Hover overlay: delayed tags in bottom third + title, artist, and circular bookmark */}
+      {/* Hover overlay: smooth animated tags in bottom third + title, artist, and circular bookmark */}
       <div class="absolute inset-x-0 bottom-0 flex max-h-[36%] flex-col justify-end gap-1.5 bg-gradient-to-t from-black/90 via-black/65 to-transparent p-2.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
-        <Show when={showTags() && props.card.artwork.tags.length > 0}>
-          <div class="flex flex-wrap gap-1 overflow-hidden max-h-14">
+        <Show when={props.card.artwork.tags.length > 0}>
+          <div
+            class="flex flex-wrap gap-1 overflow-hidden transition-all duration-200 ease-out"
+            classList={{
+              "max-h-14 opacity-100 translate-y-0": showTags(),
+              "max-h-0 opacity-0 translate-y-1.5": !showTags(),
+            }}
+          >
             <For each={props.card.artwork.tags}>
               {(tag) => (
                 <span class="rounded bg-white/15 px-1.5 py-0.5 text-[10px] leading-tight text-neutral-100 truncate max-w-[9rem]">

@@ -11,6 +11,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Artwork, PaginatedArtworks } from "../stores/types";
 import { isArtworkBlacklisted } from "../stores/blacklist";
 import { uiZoom } from "../stores/ui";
+import { enqueueArtwork, viewerQueue } from "../stores/viewer";
 import { getR18Label } from "../utils/artwork";
 import { buildPximgUrl } from "../utils/pximg";
 
@@ -249,14 +250,27 @@ function RelatedCard(props: RelatedCardProps) {
   };
 
   const r18Label = () => getR18Label(props.art);
+  const isQueued = () => viewerQueue().some((a) => a.id === props.art.id);
 
   return (
-    <button
-      type="button"
-      onClick={() => props.onSelect(props.art)}
+    <div
+      onClick={(e) => {
+        if (e.ctrlKey || e.metaKey) {
+          e.preventDefault();
+          enqueueArtwork(props.art);
+          return;
+        }
+        props.onSelect(props.art);
+      }}
+      onAuxClick={(e) => {
+        if (e.button === 1) {
+          e.preventDefault();
+          enqueueArtwork(props.art);
+        }
+      }}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
-      class="group absolute overflow-hidden rounded-lg border border-neutral-800/80 bg-neutral-900 text-left"
+      class="group absolute overflow-hidden rounded-lg border border-neutral-800/80 bg-neutral-900 text-left cursor-pointer"
       style={{
         transform: `translate3d(${props.x}px, ${props.y}px, 0)`,
         width: `${props.width}px`,
@@ -271,6 +285,24 @@ function RelatedCard(props: RelatedCardProps) {
         decoding="async"
         class="h-full w-full object-cover"
       />
+
+      {/* Top-left Queue (+) button (middle-click / Ctrl+click also queues) */}
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          enqueueArtwork(props.art);
+        }}
+        title="Add to Up Next Queue (or Middle-click / Ctrl+click)"
+        class="absolute top-1.5 left-1.5 flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold transition-all"
+        classList={{
+          "bg-sky-500 text-white opacity-100": isQueued(),
+          "bg-black/65 text-neutral-200 opacity-0 group-hover:opacity-100 hover:bg-sky-500":
+            !isQueued(),
+        }}
+      >
+        {isQueued() ? "✓" : "+"}
+      </button>
 
       <div class="pointer-events-none absolute top-1.5 right-1.5 flex items-center gap-1">
         <Show when={r18Label()}>
@@ -292,8 +324,14 @@ function RelatedCard(props: RelatedCardProps) {
         </Show>
       </div>
 
-      <Show when={showTags() && props.art.tags.length > 0}>
-        <div class="pointer-events-none absolute inset-x-0 bottom-0 flex max-h-[34%] flex-wrap gap-1 overflow-hidden bg-gradient-to-t from-black/90 via-black/65 to-transparent p-2">
+      <Show when={props.art.tags.length > 0}>
+        <div
+          class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap gap-1 overflow-hidden bg-gradient-to-t from-black/90 via-black/65 to-transparent p-2 transition-all duration-200 ease-out"
+          classList={{
+            "max-h-[34%] opacity-100 translate-y-0": showTags(),
+            "max-h-0 opacity-0 translate-y-1.5 py-0": !showTags(),
+          }}
+        >
           <For each={props.art.tags}>
             {(tag) => (
               <span class="rounded bg-white/15 px-1.5 py-0.5 text-[10px] leading-tight text-neutral-100 truncate max-w-[8rem]">
@@ -303,6 +341,6 @@ function RelatedCard(props: RelatedCardProps) {
           </For>
         </div>
       </Show>
-    </button>
+    </div>
   );
 }

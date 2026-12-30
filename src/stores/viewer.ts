@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
 import type { Artwork } from "./types";
 import { recordViewHistory } from "./history";
 
@@ -14,6 +15,43 @@ const [showMetadata, setShowMetadata] = createSignal(true);
 const [showComments, setShowComments] = createSignal(false);
 const [showRelated, setShowRelated] = createSignal(false);
 const [historyStack, setHistoryStack] = createSignal<Artwork[]>([]);
+const [viewerQueue, setViewerQueue] = createSignal<Artwork[]>([]);
+
+export function enqueueArtwork(artwork: Artwork) {
+  setViewerQueue((q) => {
+    if (q.some((a) => a.id === artwork.id)) return q;
+    return [...q, artwork];
+  });
+  const largeUrl = artwork.pages[0]?.large;
+  if (largeUrl) {
+    void invoke("prefetch_low_priority", {
+      items: [
+        {
+          illust_id: artwork.id,
+          page_index: 0,
+          tier: "large",
+          url: largeUrl,
+        },
+      ],
+    });
+  }
+}
+
+export function removeFromQueue(illustId: number) {
+  setViewerQueue((q) => q.filter((a) => a.id !== illustId));
+}
+
+export function popNextQueued(): Artwork | null {
+  const q = viewerQueue();
+  if (q.length === 0) return null;
+  const [next, ...rest] = q;
+  setViewerQueue(rest);
+  return next;
+}
+
+export function clearViewerQueue() {
+  setViewerQueue([]);
+}
 
 export function openArtwork(artwork: Artwork, page = 0, pushHistory = false) {
   recordViewHistory(artwork);
@@ -66,4 +104,5 @@ export {
   showRelated,
   setShowRelated,
   historyStack,
+  viewerQueue,
 };
