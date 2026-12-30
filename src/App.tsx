@@ -24,8 +24,9 @@ import {
   type FeedMode,
   type RankingMode,
   applyPendingHomeFeed,
-  feedCrossfadeTick,
+  feedCrossfade,
   feedError,
+  feedForceRefreshing,
   feedLoading,
   feedLoadingMore,
   feedMode,
@@ -84,18 +85,16 @@ export function App() {
   let lastCrossfadeTick = 0;
 
   createEffect(() => {
-    const tick = feedCrossfadeTick();
-    if (tick === 0 || tick === lastCrossfadeTick) return;
-    lastCrossfadeTick = tick;
+    const cf = feedCrossfade();
+    if (!cf || cf.tick === lastCrossfadeTick) return;
+    lastCrossfadeTick = cf.tick;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-
-    const currentItems = untrack(() => filteredArtworks());
-    if (currentItems.length === 0) return;
+    if (cf.outgoing.length === 0) return;
 
     const cur = untrack(() => gridLayers());
     const prevActive = cur[cur.length - 1];
     if (prevActive) {
-      prevActive.setFrozen([...currentItems]);
+      prevActive.setFrozen(cf.outgoing);
     }
     const next = makeLayer(nextLayerId++, false);
     setGridLayers([...cur, next]);
@@ -109,7 +108,7 @@ export function App() {
     if (crossfadeCleanupTimer !== undefined) clearTimeout(crossfadeCleanupTimer);
     crossfadeCleanupTimer = window.setTimeout(() => {
       setGridLayers([next]);
-    }, 220);
+    }, 260);
   });
 
   onCleanup(() => {
@@ -357,7 +356,10 @@ export function App() {
         </Show>
 
         <Show
-          when={!feedLoading() || rawArtworks().length > 0 || !initialImagesReady()}
+          when={
+            (!feedLoading() || rawArtworks().length > 0 || !initialImagesReady()) &&
+            !feedForceRefreshing()
+          }
           fallback={<FeedLoader />}
         >
           <Show
@@ -392,7 +394,7 @@ export function App() {
               <For each={gridLayers()}>
                 {(layer) => (
                   <div
-                    class="absolute inset-0 flex flex-col bg-neutral-950 transition-opacity duration-150 ease-out motion-reduce:transition-none"
+                    class="absolute inset-0 flex flex-col bg-neutral-950 transition-opacity duration-200 ease-out motion-reduce:transition-none"
                     classList={{
                       "opacity-100": layer.visible(),
                       "opacity-0": !layer.visible(),

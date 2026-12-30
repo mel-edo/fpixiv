@@ -112,10 +112,14 @@ const [rawArtworks, setRawArtworks] = createSignal<Artwork[]>([]);
 const [filteredArtworks, setFilteredArtworks] = createSignal<Artwork[]>([]);
 const [nextOffset, setNextOffset] = createSignal<string | null>(null);
 const [feedLoading, setFeedLoading] = createSignal(false);
+const [feedForceRefreshing, setFeedForceRefreshing] = createSignal(false);
 const [initialImagesReady, setInitialImagesReady] = createSignal(false);
 const [preloadProgress, setPreloadProgress] = createSignal(0);
 const [feedLoadingMore, setFeedLoadingMore] = createSignal(false);
-const [feedCrossfadeTick, setFeedCrossfadeTick] = createSignal(0);
+const [feedCrossfade, setFeedCrossfade] = createSignal<{
+  tick: number;
+  outgoing: Artwork[];
+} | null>(null);
 const [feedError, setFeedError] = createSignal<string | null>(null);
 const [pendingHomeFeed, setPendingHomeFeed] = createSignal<{
   items: Artwork[];
@@ -372,6 +376,7 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
   }
 
   setFeedLoading(true);
+  setFeedForceRefreshing(forceRefresh);
   setFeedError(null);
   try {
     const page = await fetchPage(null);
@@ -448,6 +453,7 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
   } finally {
     if (reqId === activeFeedReqId) {
       setFeedLoading(false);
+      setFeedForceRefreshing(false);
     }
   }
 }
@@ -534,12 +540,17 @@ export async function toggleBookmark(artwork: Artwork) {
 export function applyPendingHomeFeed() {
   const pending = pendingHomeFeed();
   if (!pending) return;
+  const outgoing = [...filteredArtworks()];
   setPendingHomeFeed(null);
   setFeedMode("recommended");
   setCachedFeed("recommended", pending);
   setFeedError(null);
   setFeedLoading(false);
-  setFeedCrossfadeTick((t) => t + 1);
+  setFeedForceRefreshing(false);
+  setFeedCrossfade((prev) => ({
+    tick: (prev?.tick ?? 0) + 1,
+    outgoing,
+  }));
   setRawArtworks(pending.items);
   setNextOffset(pending.nextOffset);
 }
@@ -555,7 +566,8 @@ export {
   filteredArtworks,
   nextOffset,
   feedLoading,
-  feedCrossfadeTick,
+  feedForceRefreshing,
+  feedCrossfade,
   initialImagesReady,
   preloadProgress,
   feedLoadingMore,
