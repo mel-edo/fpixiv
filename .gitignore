@@ -5,3 +5,5 @@ src-tauri/target/
 *.sqlite-wal
 *.sqlite-shm
 .DS_Store
+new_features.md
+spec_sheet.md
