@@ -126,7 +126,7 @@ export function closeViewer() {
     setOpenSourceRect(null);
     setHistoryStack([]);
     setShowComments(false);
-  }, 165);
+  }, 190);
 }
 
 export {

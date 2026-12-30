@@ -454,10 +454,10 @@ export function Viewer(props: ViewerProps) {
 
   return (
     <div
-      class="fixed inset-0 z-40 flex flex-col bg-black/80 backdrop-blur-md text-neutral-100 transition-opacity duration-150 ease-out motion-reduce:transition-none"
+      class="fixed inset-0 z-40 flex flex-col bg-black/80 backdrop-blur-md text-neutral-100"
       classList={{
-        "animate-viewer-fade opacity-100": !closingViewer(),
-        "opacity-0 pointer-events-none": closingViewer(),
+        "animate-viewer-fade": !closingViewer(),
+        "animate-viewer-fade-out pointer-events-none": closingViewer(),
       }}
     >
       {/* Top Toolbar */}
@@ -707,44 +707,47 @@ export function Viewer(props: ViewerProps) {
                   class="flex max-h-[calc(100vh-4.5rem)] w-full items-center gap-4 overflow-x-auto overflow-y-hidden px-[14vw]"
                 >
                   <For each={artwork().pages}>
-                    {(pageUrls, idx) => (
-                      <div
-                        ref={(el) => {
-                          slideRefs[idx()] = el;
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (idx() !== currentPage()) {
-                            setCurrentPage(idx());
-                          }
-                        }}
-                        class="flex shrink-0 items-center justify-center"
-                        classList={{
-                          "cursor-pointer": idx() !== currentPage(),
-                        }}
-                      >
-                        <Show
-                          when={Math.abs(idx() - currentPage()) <= 2}
-                          fallback={
-                            <div
-                              class="h-full bg-neutral-900/40 rounded"
-                              style={{
-                                "aspect-ratio": `${artwork().width} / ${Math.max(1, artwork().height)}`,
-                              }}
-                            />
-                          }
+                    {(pageUrls, idx) => {
+                      const ratio = () =>
+                        artwork().width / Math.max(1, artwork().height);
+                      return (
+                        <div
+                          ref={(el) => {
+                            slideRefs[idx()] = el;
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (idx() !== currentPage()) {
+                              setCurrentPage(idx());
+                            }
+                          }}
+                          class="flex shrink-0 items-center justify-center"
+                          classList={{
+                            "cursor-pointer": idx() !== currentPage(),
+                          }}
+                          style={{
+                            width: `min(78vw, calc((100vh - 4.5rem) * ${ratio()}))`,
+                            height: `min(calc(100vh - 4.5rem), calc(78vw / ${ratio()}))`,
+                          }}
                         >
-                          <ProgressiveImage
-                            illustId={artwork().id}
-                            page={idx()}
-                            urls={pageUrls}
-                            targetTier={viewerQuality()}
-                            alt={`${artwork().title} p${idx() + 1}`}
-                            class="max-h-[calc(100vh-4.5rem)] max-w-[78vw] object-contain select-none rounded"
-                          />
-                        </Show>
-                      </div>
-                    )}
+                          <Show
+                            when={Math.abs(idx() - currentPage()) <= 2}
+                            fallback={
+                              <div class="h-full w-full bg-neutral-900/40 rounded" />
+                            }
+                          >
+                            <ProgressiveImage
+                              illustId={artwork().id}
+                              page={idx()}
+                              urls={pageUrls}
+                              targetTier={viewerQuality()}
+                              alt={`${artwork().title} p${idx() + 1}`}
+                              class="h-full w-full object-contain select-none rounded"
+                            />
+                          </Show>
+                        </div>
+                      );
+                    }}
                   </For>
                 </div>
               </Show>
