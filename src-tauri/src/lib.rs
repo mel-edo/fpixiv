@@ -147,6 +147,7 @@ pub fn run() {
             commands::prefetch_low_priority,
             commands::prefetch_hover,
             commands::cancel_hover_prefetch,
+            commands::warm_l1_thumbnails,
             commands::run_cache_eviction,
             commands::get_l2_max_bytes,
             commands::set_l2_max_bytes,

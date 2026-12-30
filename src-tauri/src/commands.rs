@@ -351,6 +351,26 @@ pub fn cancel_hover_prefetch(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
+pub async fn warm_l1_thumbnails(
+    state: State<'_, AppState>,
+    items: Vec<LowPriorityItem>,
+) -> Result<(), String> {
+    let mut missing = Vec::new();
+    for it in items {
+        let key = CacheKey::new(it.illust_id, it.page_index, it.tier);
+        // `cache.get` checks L1 and promotes L2 hits into L1 automatically.
+        match state.proxy.cache.get(&key).await {
+            Ok(Some(_)) => {}
+            _ => missing.push((key, it.url)),
+        }
+    }
+    if !missing.is_empty() {
+        state.prefetcher.enqueue_low_priority(missing);
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn run_cache_eviction(state: State<'_, AppState>) -> Result<usize, String> {
     state.proxy.cache.l1.invalidate_all();
     state

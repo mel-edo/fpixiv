@@ -241,11 +241,26 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
     setFeedMode(mode);
   }
 
+  const warmTopThumbnails = (items: Artwork[]) => {
+    const batch = items.slice(0, 16).flatMap((art) => {
+      const p0 = art.pages[0];
+      const url = p0?.medium || p0?.square_medium;
+      return url
+        ? [{ illust_id: art.id, page_index: 0, tier: "medium", url }]
+        : [];
+    });
+    if (batch.length > 0) {
+      void invoke("warm_l1_thumbnails", { items: batch });
+    }
+  };
+
   if (targetMode === "history") {
-    setRawArtworks(filterHistoryByRange(historyEntries(), historyRange()));
+    const items = filterHistoryByRange(historyEntries(), historyRange());
+    setRawArtworks(items);
     setNextOffset(null);
     setFeedError(null);
     setFeedLoading(false);
+    warmTopThumbnails(items);
     return;
   }
 
@@ -257,6 +272,7 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
       setNextOffset(cached.nextOffset);
       setFeedError(null);
       setFeedLoading(false);
+      warmTopThumbnails(cached.items);
       return;
     }
 
