@@ -56,7 +56,16 @@ export function Viewer(props: ViewerProps) {
   const [panX, setPanX] = createSignal(0);
   const [panY, setPanY] = createSignal(0);
   const [dragging, setDragging] = createSignal(false);
-  const [queueOpen, setQueueOpen] = createSignal(false);
+  const [queueHovered, setQueueHovered] = createSignal(false);
+  let queueHoverTimer: number | undefined;
+  const openQueueHover = () => {
+    if (queueHoverTimer !== undefined) clearTimeout(queueHoverTimer);
+    setQueueHovered(true);
+  };
+  const closeQueueHover = () => {
+    if (queueHoverTimer !== undefined) clearTimeout(queueHoverTimer);
+    queueHoverTimer = window.setTimeout(() => setQueueHovered(false), 120);
+  };
   const [savingMode, setSavingMode] = createSignal<"single" | "all" | null>(null);
   const [downloadToast, setDownloadToast] = createSignal<{
     title: string;
@@ -419,80 +428,6 @@ export function Viewer(props: ViewerProps) {
           </div>
 
           <div class="flex items-center gap-2 shrink-0">
-            <Show when={viewerQueue().length > 0}>
-              <div class="relative">
-                <button
-                  type="button"
-                  onClick={() => setQueueOpen((o) => !o)}
-                  class="rounded-lg border border-sky-500/50 bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/25"
-                  title="Up Next Queue (Right arrow / click to view)"
-                >
-                  Queue ({viewerQueue().length})
-                </button>
-                <Show when={queueOpen()}>
-                  <div class="absolute right-0 top-full z-50 mt-2 w-64 rounded-xl border border-neutral-800 bg-neutral-900 p-2 shadow-2xl space-y-1.5">
-                    <div class="flex items-center justify-between px-1 pb-1 border-b border-neutral-800 text-[11px] text-neutral-400">
-                      <span>Up Next</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          clearViewerQueue();
-                          setQueueOpen(false);
-                        }}
-                        class="text-neutral-500 hover:text-red-400"
-                      >
-                        Clear
-                      </button>
-                    </div>
-                    <div class="max-h-60 overflow-y-auto space-y-1">
-                      <For each={viewerQueue()}>
-                        {(item) => (
-                          <div class="flex items-center gap-2 rounded-lg p-1 hover:bg-neutral-800">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                removeFromQueue(item.id);
-                                setQueueOpen(false);
-                                openArtwork(item, 0, true);
-                              }}
-                              class="flex flex-1 items-center gap-2 min-w-0 text-left"
-                            >
-                              <img
-                                src={
-                                  item.pages[0]
-                                    ? buildPximgUrl(
-                                        item.id,
-                                        0,
-                                        "square_medium",
-                                        item.pages[0].square_medium ||
-                                          item.pages[0].medium,
-                                      )
-                                    : ""
-                                }
-                                alt={item.title}
-                                class="h-8 w-8 shrink-0 rounded object-cover"
-                              />
-                              <span class="truncate text-xs text-neutral-200">
-                                {item.title}
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => removeFromQueue(item.id)}
-                              class="px-1 text-neutral-500 hover:text-red-400 text-xs"
-                              title="Remove from queue"
-                            >
-                              ×
-                            </button>
-                          </div>
-                        )}
-                      </For>
-                    </div>
-                  </div>
-                </Show>
-              </div>
-            </Show>
-
             <Show when={artwork().page_count > 1}>
               <span class="rounded bg-neutral-800 px-2 py-1 font-mono text-xs text-neutral-300">
                 {currentPage() + 1} / {artwork().page_count}
@@ -810,52 +745,6 @@ export function Viewer(props: ViewerProps) {
                   />
                 </div>
               </Show>
-
-              {/* Up Next strip showing the next 4 queued thumbnails */}
-              <Show when={!zenMode() && viewerQueue().length > 0}>
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  class="absolute bottom-4 right-4 flex items-center gap-1.5 rounded-xl border border-neutral-800/80 bg-neutral-900/85 p-1.5 backdrop-blur-md shadow-lg"
-                >
-                  <span class="px-1 text-[10px] font-medium uppercase tracking-wider text-neutral-400">
-                    Up Next
-                  </span>
-                  <For each={viewerQueue().slice(0, 4)}>
-                    {(item) => (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          removeFromQueue(item.id);
-                          openArtwork(item, 0, true);
-                        }}
-                        title={item.title}
-                        class="group relative h-10 w-10 overflow-hidden rounded-lg border border-neutral-700 hover:border-sky-400 transition-colors"
-                      >
-                        <img
-                          src={
-                            item.pages[0]
-                              ? buildPximgUrl(
-                                  item.id,
-                                  0,
-                                  "square_medium",
-                                  item.pages[0].square_medium ||
-                                    item.pages[0].medium,
-                                )
-                              : ""
-                          }
-                          alt={item.title}
-                          class="h-full w-full object-cover"
-                        />
-                      </button>
-                    )}
-                  </For>
-                  <Show when={viewerQueue().length > 4}>
-                    <span class="px-1.5 text-[10px] font-mono text-neutral-400">
-                      +{viewerQueue().length - 4}
-                    </span>
-                  </Show>
-                </div>
-              </Show>
             </div>
           </Show>
 
@@ -945,6 +834,141 @@ export function Viewer(props: ViewerProps) {
             onSelectArtwork={(rel) => openArtwork(rel, 0, true)}
             onClose={() => setShowRelated(false)}
           />
+        </Show>
+
+        {/* Sticky Bottom-Right Expandable Up Next Queue */}
+        <Show when={!zenMode() && viewerQueue().length > 0}>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            onMouseEnter={openQueueHover}
+            onMouseLeave={closeQueueHover}
+            class="fixed bottom-5 right-5 z-40 flex flex-col items-end"
+          >
+            <Show
+              when={queueHovered()}
+              fallback={
+                <div class="flex items-center gap-2 rounded-2xl border border-neutral-800/90 bg-neutral-900/90 p-2 backdrop-blur-md shadow-2xl transition-all">
+                  <div class="flex flex-col px-1.5">
+                    <span class="text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
+                      Up Next
+                    </span>
+                    <span class="text-[11px] font-mono text-sky-400">
+                      {viewerQueue().length} queued
+                    </span>
+                  </div>
+                  <For each={viewerQueue().slice(0, 4)}>
+                    {(item) => (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          removeFromQueue(item.id);
+                          openArtwork(item, 0, true);
+                        }}
+                        title={item.title}
+                        class="relative h-14 w-14 overflow-hidden rounded-xl border border-neutral-700/80 hover:border-sky-400 transition-colors"
+                      >
+                        <img
+                          src={
+                            item.pages[0]
+                              ? buildPximgUrl(
+                                  item.id,
+                                  0,
+                                  "square_medium",
+                                  item.pages[0].square_medium ||
+                                    item.pages[0].medium,
+                                )
+                              : ""
+                          }
+                          alt={item.title}
+                          class="h-full w-full object-cover"
+                        />
+                      </button>
+                    )}
+                  </For>
+                  <Show when={viewerQueue().length > 4}>
+                    <span class="px-1.5 text-xs font-mono text-neutral-300">
+                      +{viewerQueue().length - 4}
+                    </span>
+                  </Show>
+                </div>
+              }
+            >
+              <div class="w-80 sm:w-96 rounded-2xl border border-neutral-800 bg-neutral-900/95 p-3 backdrop-blur-md shadow-2xl">
+                <div class="mb-2.5 flex items-center justify-between border-b border-neutral-800 pb-2">
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-neutral-200">
+                      Up Next
+                    </span>
+                    <span class="rounded-full bg-sky-500/15 px-2 py-0.5 font-mono text-[11px] text-sky-300">
+                      {viewerQueue().length}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearViewerQueue();
+                      setQueueHovered(false);
+                    }}
+                    class="text-xs text-neutral-400 hover:text-red-400 transition-colors"
+                  >
+                    Clear
+                  </button>
+                </div>
+
+                <div class="grid max-h-[55vh] grid-cols-3 gap-2 overflow-y-auto pr-0.5">
+                  <For each={viewerQueue()}>
+                    {(item) => (
+                      <div class="group relative aspect-square overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950 hover:border-sky-400 transition-colors">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            removeFromQueue(item.id);
+                            setQueueHovered(false);
+                            openArtwork(item, 0, true);
+                          }}
+                          title={item.title}
+                          class="h-full w-full text-left"
+                        >
+                          <img
+                            src={
+                              item.pages[0]
+                                ? buildPximgUrl(
+                                    item.id,
+                                    0,
+                                    "square_medium",
+                                    item.pages[0].square_medium ||
+                                      item.pages[0].medium,
+                                  )
+                                : ""
+                            }
+                            alt={item.title}
+                            class="h-full w-full object-cover transition-transform duration-150 group-hover:scale-105"
+                          />
+                          <div class="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-1.5 opacity-0 transition-opacity group-hover:opacity-100">
+                            <p class="truncate text-[10px] font-medium text-white">
+                              {item.title}
+                            </p>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removeFromQueue(item.id);
+                          }}
+                          class="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/75 text-xs text-neutral-300 opacity-0 transition-opacity hover:bg-red-500 hover:text-white group-hover:opacity-100"
+                          title="Remove from queue"
+                          aria-label="Remove from queue"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    )}
+                  </For>
+                </div>
+              </div>
+            </Show>
+          </div>
         </Show>
 
         {/* Save Toast Notification */}
