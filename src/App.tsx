@@ -403,9 +403,11 @@ export function App() {
             fallback={
               <div class="flex flex-1 flex-col items-center justify-center gap-3 text-center p-6">
                 <p class="text-sm text-neutral-400">
-                  {authStatus().has_refresh_token
-                    ? "No artworks match your current feed or filter."
-                    : "Connect your Pixiv OAuth refresh token to start browsing."}
+                  {feedMode() === "history"
+                    ? "No view history yet."
+                    : authStatus().has_refresh_token
+                      ? "No artworks match your current feed or filter."
+                      : "Connect your Pixiv OAuth refresh token to start browsing."}
                 </p>
                 <Show when={!authStatus().has_refresh_token}>
                   <button
