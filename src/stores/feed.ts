@@ -608,20 +608,72 @@ export async function toggleBookmark(artwork: Artwork) {
   }
 }
 
-export function applyPendingHomeFeed() {
+export async function applyPendingHomeFeed() {
   const pending = pendingHomeFeed();
   if (!pending) return;
-  const outgoing = [...filteredArtworks()];
   setPendingHomeFeed(null);
   setFeedMode("recommended");
   setCachedFeed("recommended", pending);
   setFeedError(null);
   setFeedLoading(false);
   setFeedForceRefreshing(false);
+
+  const q = queryText();
+  const filters = localFilters();
+  const sort = sortMode();
+  const _blacklist = blacklistedTags();
+  const afterBlacklist =
+    _blacklist.length > 0
+      ? pending.items.filter((a) => !isArtworkBlacklisted(a))
+      : pending.items;
+
+  let nextFiltered = afterBlacklist;
+  const hasLocalFilter =
+    q.trim().length > 0 ||
+    filters.hide_ai ||
+    filters.min_bookmarks !== null ||
+    filters.page_filter !== "all" ||
+    filters.aspect_ratio !== "all" ||
+    filters.safety !== "all";
+
+  if (hasLocalFilter && afterBlacklist.length > 0) {
+    try {
+      const meta = afterBlacklist.map((a) => ({
+        id: a.id,
+        tags: a.tags,
+        width: a.width,
+        height: a.height,
+        page_count: a.page_count,
+        total_bookmarks: a.total_bookmarks,
+        is_ai_generated: a.is_ai_generated,
+      }));
+      const matchingIds = await invoke<number[]>("filter_artwork_ids_local", {
+        items: meta,
+        queryText: q,
+        filters,
+      });
+      const idSet = new Set(matchingIds);
+      nextFiltered = afterBlacklist.filter((a) => idSet.has(a.id));
+    } catch {
+      // fall back to afterBlacklist
+    }
+  }
+
+  const sorted =
+    sort === "popular_desc"
+      ? [...nextFiltered].sort((a, b) => b.total_bookmarks - a.total_bookmarks)
+      : sort === "date_asc"
+        ? [...nextFiltered].reverse()
+        : nextFiltered;
+
+  const outgoing = [...filteredArtworks()];
+  if (filterTimer !== undefined) clearTimeout(filterTimer);
+  filterRunId++;
   setFeedCrossfade((prev) => ({
     tick: (prev?.tick ?? 0) + 1,
     outgoing,
   }));
+  setFilteredArtworks(sorted);
   setRawArtworks(pending.items);
   setNextOffset(pending.nextOffset);
 }

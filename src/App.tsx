@@ -104,12 +104,12 @@ export function App() {
     if (crossfadeRevealTimer !== undefined) clearTimeout(crossfadeRevealTimer);
     crossfadeRevealTimer = window.setTimeout(() => {
       next.setVisible(true);
-    }, 45);
+    }, 50);
 
     if (crossfadeCleanupTimer !== undefined) clearTimeout(crossfadeCleanupTimer);
     crossfadeCleanupTimer = window.setTimeout(() => {
       setGridLayers([next]);
-    }, 280);
+    }, 380);
   });
 
   onCleanup(() => {
@@ -408,7 +408,7 @@ export function App() {
               <For each={gridLayers()}>
                 {(layer) => (
                   <div
-                    class="absolute inset-0 flex flex-col bg-neutral-950 transition-opacity duration-200 ease-out motion-reduce:transition-none"
+                    class="absolute inset-0 flex flex-col bg-neutral-950 transition-opacity duration-300 ease-out motion-reduce:transition-none"
                     classList={{
                       "opacity-100": layer.visible(),
                       "opacity-0": !layer.visible(),
