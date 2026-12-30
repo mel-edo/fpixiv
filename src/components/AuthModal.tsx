@@ -241,15 +241,7 @@ export function AuthModal(props: AuthModalProps) {
                   />
                 </div>
 
-                <div class="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    disabled={authLoading()}
-                    onClick={() => testConnection()}
-                    class="rounded-lg border border-neutral-700 px-3 py-1.5 text-xs font-medium text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
-                  >
-                    Test Connection
-                  </button>
+                <div class="flex justify-end">
                   <button
                     type="submit"
                     disabled={authLoading()}
@@ -262,7 +254,7 @@ export function AuthModal(props: AuthModalProps) {
             </Show>
           </div>
 
-          <div class="flex items-center justify-between pt-1">
+          <div class="flex items-center justify-start pt-1">
             <button
               type="button"
               disabled={authLoading()}
@@ -270,14 +262,6 @@ export function AuthModal(props: AuthModalProps) {
               class="text-xs text-red-400 hover:text-red-300 disabled:opacity-50"
             >
               Clear Keychain
-            </button>
-            <button
-              type="button"
-              disabled={authLoading()}
-              onClick={() => testConnection()}
-              class="rounded-lg border border-neutral-700 px-3 py-1.5 text-xs font-medium text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
-            >
-              Test Connection
             </button>
           </div>
         </div>

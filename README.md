@@ -11,9 +11,6 @@
     <img src="https://img.shields.io/github/v/release/mel-edo/fpixiv?style=flat-square&color=0096fa&label=release" alt="Release">
   </a>
   <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-262626?style=flat-square" alt="Platforms">
-  <img src="https://img.shields.io/badge/Tauri-v2-24C8D8?style=flat-square&logo=tauri&logoColor=white" alt="Tauri v2">
-  <img src="https://img.shields.io/badge/Rust-backend-DEA584?style=flat-square&logo=rust&logoColor=black" alt="Rust">
-  <img src="https://img.shields.io/badge/SolidJS-frontend-2C4F7C?style=flat-square&logo=solid&logoColor=white" alt="SolidJS">
 </p>
 
 # f(ast) pixiv
