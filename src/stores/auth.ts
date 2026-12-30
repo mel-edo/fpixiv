@@ -2,6 +2,7 @@ import { createSignal } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { AuthStatus } from "./types";
+import { clearPersistedFeeds } from "./feed";
 
 const [authStatus, setAuthStatus] = createSignal<AuthStatus>({
   has_refresh_token: false,
@@ -76,6 +77,7 @@ export async function clearCredentials() {
   try {
     const status = await invoke<AuthStatus>("clear_credentials");
     setAuthStatus(status);
+    clearPersistedFeeds();
   } catch (err) {
     setAuthError(String(err));
   } finally {

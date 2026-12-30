@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Artwork, PaginatedArtworks, SearchSort } from "./types";
 import { localFilters, queryText, setQueryError } from "./query";
 import { blacklistedTags, isArtworkBlacklisted } from "./blacklist";
+import { authStatus } from "./auth";
 import {
   filterHistoryByRange,
   historyEntries,
@@ -26,6 +27,73 @@ interface CachedFeed {
 
 const MAX_CACHED_FEEDS = 5;
 const feedCache = new Map<string, CachedFeed>();
+const LAST_USER_KEY = "fpixiv_last_user_id";
+const LAST_FEED_PREFIX = "fpixiv_last_feed_";
+
+function activeAccountKey(): string {
+  const uid = authStatus().user_id;
+  if (uid !== null && uid !== undefined) {
+    try {
+      localStorage.setItem(LAST_USER_KEY, String(uid));
+    } catch {
+      // ignore
+    }
+    return String(uid);
+  }
+  try {
+    return localStorage.getItem(LAST_USER_KEY) || "default";
+  } catch {
+    return "default";
+  }
+}
+
+function loadPersistedFeed(accountKey: string): CachedFeed | null {
+  try {
+    const raw = localStorage.getItem(`${LAST_FEED_PREFIX}${accountKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedFeed;
+    if (Array.isArray(parsed?.items) && parsed.items.length > 0) {
+      return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function savePersistedFeed(accountKey: string, entry: CachedFeed) {
+  try {
+    // Cap persisted snapshot to 60 items to keep localStorage fast and compact.
+    const compact: CachedFeed = {
+      items: entry.items.slice(0, 60),
+      nextOffset: entry.nextOffset,
+    };
+    localStorage.setItem(
+      `${LAST_FEED_PREFIX}${accountKey}`,
+      JSON.stringify(compact),
+    );
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function clearPersistedFeeds() {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith(LAST_FEED_PREFIX) || k === LAST_USER_KEY)) {
+        keys.push(k);
+      }
+    }
+    for (const k of keys) {
+      localStorage.removeItem(k);
+    }
+  } catch {
+    // ignore
+  }
+  feedCache.clear();
+}
 
 function setCachedFeed(key: string, entry: CachedFeed) {
   if (feedCache.has(key)) {
@@ -191,6 +259,42 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
       setFeedLoading(false);
       return;
     }
+
+    // Instant launch: render persisted last Home feed immediately, then refresh in background.
+    if (targetMode === "recommended") {
+      const acct = activeAccountKey();
+      const persisted = loadPersistedFeed(acct);
+      if (persisted && persisted.items.length > 0) {
+        setRawArtworks(persisted.items);
+        setNextOffset(persisted.nextOffset);
+        setCachedFeed(key, persisted);
+        setPreloadProgress(1);
+        setInitialImagesReady(true);
+        setFeedError(null);
+        setFeedLoading(false);
+
+        void (async () => {
+          try {
+            const fresh = await fetchPage(null);
+            if (fresh.items.length > 0) {
+              const entry = {
+                items: fresh.items,
+                nextOffset: fresh.next_offset,
+              };
+              setCachedFeed(key, entry);
+              savePersistedFeed(activeAccountKey(), entry);
+              if (feedMode() === "recommended") {
+                setRawArtworks(fresh.items);
+                setNextOffset(fresh.next_offset);
+              }
+            }
+          } catch {
+            // Keep persisted feed visible on transient background refresh error
+          }
+        })();
+        return;
+      }
+    }
   }
 
   setFeedLoading(true);
@@ -199,7 +303,11 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
     const page = await fetchPage(null);
     setRawArtworks(page.items);
     setNextOffset(page.next_offset);
-    setCachedFeed(key, { items: page.items, nextOffset: page.next_offset });
+    const entry = { items: page.items, nextOffset: page.next_offset };
+    setCachedFeed(key, entry);
+    if (targetMode === "recommended" && page.items.length > 0) {
+      savePersistedFeed(activeAccountKey(), entry);
+    }
 
     if (!initialImagesReady()) {
       const batch = page.items.slice(0, 16);
