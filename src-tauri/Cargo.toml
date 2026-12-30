@@ -3,6 +3,7 @@ name = "fpixiv"
 version = "1.0.0"
 description = "f(ast) pixiv - high-performance desktop Pixiv artwork viewer"
 authors = ["fpixiv"]
+license = "MIT"
 edition = "2021"
 
 [lib]

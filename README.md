@@ -11,6 +11,9 @@
     <img src="https://img.shields.io/github/v/release/mel-edo/fpixiv?style=flat-square&color=0096fa&label=release" alt="Release">
   </a>
   <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-262626?style=flat-square" alt="Platforms">
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/license-MIT-262626?style=flat-square" alt="License">
+  </a>
 </p>
 
 # f(ast) pixiv
@@ -19,7 +22,7 @@ A fast, lightweight desktop Pixiv artwork viewer built with Tauri, Rust, and Sol
 
 ## Features
 - **Fast loading & caching:** Caches images in memory and on disk, and preloads upcoming pages and adjacent artworks while you browse.
-- **Tag search & presets:** Search using `AND`, `OR`, `NOT` (`-tag`), and parentheses, save filter presets, hide blacklisted tags, and get English ↔ Japanese tag suggestions.
+- **Tag search & filters:** Search using `AND`, `OR`, `NOT` (`-tag`), and parentheses, keep persistent filters (Hide AI, Safe Only, aspect ratio, minimum bookmarks), hide blacklisted tags, and get English ↔ Japanese tag suggestions.
 - **Clean viewer:** Browse multi-page posts side-by-side or in strip mode, zoom at your cursor, scroll down for related artworks, open comments when you want them, and line up posts in the **Up Next** queue.
 - **Original downloads & history:** Save individual pages or entire multi-page posts in original quality, and filter your view history by day, week, or month.
 
@@ -28,7 +31,9 @@ A fast, lightweight desktop Pixiv artwork viewer built with Tauri, Rust, and Sol
 ### Feed & Global
 | Shortcut | Action |
 | --- | --- |
-| `Ctrl + R` / `Cmd + R` | Refresh feed |
+| `/` or `Ctrl + K` | Focus search bar |
+| `Delete` | Remove highlighted recent search |
+| `Ctrl + R` / `Cmd + R` | Clear search & refresh feed |
 | `Ctrl + =` / `-` / `0` | UI zoom (`75%–150%`) |
 | `Ctrl + Click` / `Middle Click` | Add artwork to **Up Next** queue |
 
@@ -36,6 +41,7 @@ A fast, lightweight desktop Pixiv artwork viewer built with Tauri, Rust, and Sol
 | Shortcut | Action |
 | --- | --- |
 | `←` / `→` or `A` / `D` | Previous / Next page or artwork |
+| `↑` / `↓` | Scroll viewer / related artworks |
 | `Space` / Double-click | Toggle Fit / Zoom |
 | `Ctrl + Scroll` | Zoom at cursor |
 | `O` | Toggle `Original` quality |
@@ -70,3 +76,6 @@ Run checks & tests:
 npm run build
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
+
+## License
+MIT License. See [LICENSE](LICENSE).
