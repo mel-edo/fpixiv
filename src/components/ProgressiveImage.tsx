@@ -14,13 +14,15 @@ interface ProgressiveImageProps {
   alt: string;
   class?: string;
   style?: Record<string, string>;
+  holdPrevMs?: number;
 }
 
 /**
  * Progressive "blur-up" / instant-swap image:
  * 1. If hi-res URL was already decoded, renders it immediately at 0ms with zero blur.
- * 2. Otherwise renders cached `medium` at 0ms, fetches `large` (or `original`),
- *    calls `await img.decode()`, and swaps in a single frame.
+ * 2. Otherwise starts loading & decoding hi-res immediately while holding the previous
+ *    image for up to `holdPrevMs` (default 150ms). If hi-res finishes in time, swaps
+ *    straight to sharp hi-res; otherwise shows blurred `medium` until `decode()` finishes.
  */
 export function ProgressiveImage(props: ProgressiveImageProps) {
   const mediumSrc = () =>
@@ -47,11 +49,13 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
   const [upgraded, setUpgraded] = createSignal(
     decodedHiResUrls.has(initialHiRes),
   );
+  let hasShownAny = false;
 
   createEffect(() => {
     const med = mediumSrc();
     const hiRes = targetSrc();
     const startedAt = performance.now();
+    const holdMs = props.holdPrevMs ?? 150;
 
     if (!hiRes || hiRes === med || decodedHiResUrls.has(hiRes)) {
       if (hiRes) {
@@ -64,20 +68,37 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
           cached: true,
         });
       }
+      hasShownAny = true;
       setDisplaySrc(hiRes || med);
       setUpgraded(true);
       return;
     }
 
-    setDisplaySrc(med);
-    setUpgraded(false);
-
     let cancelled = false;
+    let holdTimer: ReturnType<typeof setTimeout> | undefined;
+
+    if (!hasShownAny) {
+      hasShownAny = true;
+      setDisplaySrc(med);
+      setUpgraded(false);
+    } else {
+      // Keep the old page visible for up to 150ms before falling back to blurred medium.
+      holdTimer = setTimeout(() => {
+        if (cancelled) return;
+        setDisplaySrc(med);
+        setUpgraded(false);
+      }, holdMs);
+    }
+
     const loader = new Image();
     loader.src = hiRes;
 
     const commitSwap = () => {
       if (cancelled) return;
+      if (holdTimer !== undefined) {
+        clearTimeout(holdTimer);
+        holdTimer = undefined;
+      }
       decodedHiResUrls.add(hiRes);
       setDisplaySrc(hiRes);
       setUpgraded(true);
@@ -109,6 +130,9 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
 
     onCleanup(() => {
       cancelled = true;
+      if (holdTimer !== undefined) {
+        clearTimeout(holdTimer);
+      }
     });
   });
 
@@ -117,7 +141,7 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
       src={displaySrc()}
       alt={props.alt}
       draggable={false}
-      class={`${props.class ?? ""} transition-[filter] duration-200 ease-out ${upgraded() ? "blur-0" : "blur-[2px]"}`}
+      class={`${props.class ?? ""} transition-[filter,opacity] duration-100 ease-out ${upgraded() ? "blur-0" : "blur-[2px]"}`}
       style={props.style}
       data-upgraded={upgraded() ? "true" : "false"}
     />

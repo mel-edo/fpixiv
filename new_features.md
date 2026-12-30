@@ -46,7 +46,7 @@
   - Support the current page and all pages.
   - Create folders as needed, and never overwrite an existing file.
 
-- [ ] **Page transitions that hide loading.**
+- [x] **Page transitions that hide loading.**
   - Start loading and decoding `large` as soon as the page jump is requested.
   - Keep the old page visible for up to about 150 ms. If `large` is ready, cross-fade straight to it with no blur.
   - If it isn't ready by then, fade to blurred `medium` and swap when `large` decodes.
