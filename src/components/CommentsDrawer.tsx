@@ -14,7 +14,10 @@ export function CommentsDrawer(props: CommentsDrawerProps) {
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
+  let activeReqId = 0;
+
   const loadComments = async (offset: string | null, append = false) => {
+    const reqId = ++activeReqId;
     setLoading(true);
     setError(null);
     try {
@@ -22,22 +25,28 @@ export function CommentsDrawer(props: CommentsDrawerProps) {
         illustId: props.illustId,
         offset,
       });
+      if (reqId !== activeReqId) return;
       setComments((prev) => (append ? [...prev, ...page.items] : page.items));
       setNextOffset(page.next_offset);
     } catch (err) {
+      if (reqId !== activeReqId) return;
       setError(String(err));
     } finally {
-      setLoading(false);
+      if (reqId === activeReqId) {
+        setLoading(false);
+      }
     }
   };
 
   createEffect(() => {
     props.illustId;
+    setComments([]);
+    setNextOffset(null);
     void loadComments(null, false);
   });
 
   return (
-    <aside class="w-80 shrink-0 flex flex-col border-l border-neutral-800 bg-neutral-900/90 text-xs">
+    <aside class="w-80 shrink-0 flex flex-col border-l border-neutral-800 bg-neutral-900/90 text-xs animate-viewer-fade">
       <div class="flex items-center justify-between border-b border-neutral-800 px-4 py-3">
         <h3 class="font-semibold text-white">Comments</h3>
         <button
@@ -51,8 +60,15 @@ export function CommentsDrawer(props: CommentsDrawerProps) {
 
       <div class="flex-1 overflow-y-auto p-3 space-y-3">
         <Show when={error()}>
-          <div class="rounded border border-red-500/30 bg-red-500/10 p-2 text-red-300">
-            {error()}
+          <div class="flex items-center justify-between gap-2 rounded border border-red-500/30 bg-red-500/10 p-2 text-red-300">
+            <span class="min-w-0 break-words">{error()}</span>
+            <button
+              type="button"
+              onClick={() => void loadComments(null, false)}
+              class="shrink-0 rounded border border-red-400/40 px-2 py-0.5 text-[11px] hover:bg-red-500/20"
+            >
+              Retry
+            </button>
           </div>
         </Show>
 
@@ -62,7 +78,7 @@ export function CommentsDrawer(props: CommentsDrawerProps) {
 
         <For each={comments()}>
           {(c) => (
-            <div class="flex gap-2.5 rounded-lg border border-neutral-800/70 bg-neutral-950/60 p-2.5">
+            <div class="flex gap-2.5 rounded-lg border border-neutral-800/70 bg-neutral-950/60 p-2.5 animate-viewer-fade">
               <img
                 src={
                   c.user_avatar_url
@@ -88,7 +104,18 @@ export function CommentsDrawer(props: CommentsDrawerProps) {
         </For>
 
         <Show when={loading()}>
-          <div class="py-2 text-center text-neutral-500">Loading comments...</div>
+          <For each={comments().length === 0 ? [0, 1, 2, 3, 4] : [0, 1]}>
+            {() => (
+              <div class="flex gap-2.5 rounded-lg border border-neutral-800/70 bg-neutral-950/60 p-2.5">
+                <div class="h-7 w-7 shrink-0 rounded-full bg-neutral-800" />
+                <div class="flex-1 space-y-2 py-0.5">
+                  <div class="h-2.5 w-24 rounded bg-neutral-800" />
+                  <div class="h-2.5 w-full rounded bg-neutral-800/70" />
+                  <div class="h-2.5 w-3/4 rounded bg-neutral-800/70" />
+                </div>
+              </div>
+            )}
+          </For>
         </Show>
 
         <Show when={nextOffset() && !loading()}>

@@ -1,4 +1,4 @@
-import { Show, createEffect, createSignal } from "solid-js";
+import { For, Show, createEffect, createSignal } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import type { Artwork, PaginatedArtworks } from "../stores/types";
 import { isArtworkBlacklisted } from "../stores/blacklist";
@@ -19,7 +19,10 @@ export function RelatedPanel(props: RelatedPanelProps) {
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
+  let activeReqId = 0;
+
   const loadRelated = async (offset: string | null, append = false) => {
+    const reqId = ++activeReqId;
     setLoading(true);
     setError(null);
     try {
@@ -27,6 +30,7 @@ export function RelatedPanel(props: RelatedPanelProps) {
         illustId: props.illustId,
         offset,
       });
+      if (reqId !== activeReqId) return;
       const clean = page.items.filter((a) => !isArtworkBlacklisted(a));
       setItems((prev) => (append ? [...prev, ...clean] : clean));
       setNextOffset(page.next_offset);
@@ -49,14 +53,19 @@ export function RelatedPanel(props: RelatedPanelProps) {
         void invoke("prefetch_low_priority", { items: topBatch });
       }
     } catch (err) {
+      if (reqId !== activeReqId) return;
       setError(String(err));
     } finally {
-      setLoading(false);
+      if (reqId === activeReqId) {
+        setLoading(false);
+      }
     }
   };
 
   createEffect(() => {
     props.illustId;
+    setItems([]);
+    setNextOffset(null);
     void loadRelated(null, false);
   });
 
@@ -112,25 +121,64 @@ export function RelatedPanel(props: RelatedPanelProps) {
         }
       >
         <Show when={error()}>
-          <div class="rounded border border-red-500/30 bg-red-500/10 p-2 text-red-300">
-            {error()}
+          <div class="flex items-center justify-between gap-2 rounded border border-red-500/30 bg-red-500/10 p-2 text-red-300">
+            <span class="min-w-0 break-words">{error()}</span>
+            <button
+              type="button"
+              onClick={() => void loadRelated(null, false)}
+              class="shrink-0 rounded border border-red-400/40 px-2 py-0.5 text-[11px] hover:bg-red-500/20"
+            >
+              Retry
+            </button>
           </div>
         </Show>
 
-        <VirtualGrid
-          artworks={items()}
-          onSelect={props.onSelectArtwork}
-          onLoadMore={() => {
-            const off = nextOffset();
-            if (off && !loading()) {
-              void loadRelated(off, true);
-            }
-          }}
-          loadingMore={loading()}
-          targetCardWidth={props.inline ? 210 : 135}
-          scrollParent={props.inline ? props.scrollParent : undefined}
-          onBackdropClick={props.inline ? props.onBackdropClick : undefined}
-        />
+        <Show
+          when={items().length > 0}
+          fallback={
+            <Show
+              when={loading()}
+              fallback={
+                <Show when={!error()}>
+                  <div class="py-8 text-center text-neutral-500">
+                    No related artworks found.
+                  </div>
+                </Show>
+              }
+            >
+              <div
+                class={
+                  props.inline
+                    ? "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3"
+                    : "grid grid-cols-2 gap-2"
+                }
+              >
+                <For each={props.inline ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] : [0, 1, 2, 3, 4, 5]}>
+                  {() => (
+                    <div class="aspect-[3/4] rounded-lg border border-neutral-800/70 bg-neutral-900" />
+                  )}
+                </For>
+              </div>
+            </Show>
+          }
+        >
+          <div class="animate-viewer-fade flex-1 flex flex-col min-h-0">
+            <VirtualGrid
+              artworks={items()}
+              onSelect={props.onSelectArtwork}
+              onLoadMore={() => {
+                const off = nextOffset();
+                if (off && !loading()) {
+                  void loadRelated(off, true);
+                }
+              }}
+              loadingMore={loading()}
+              targetCardWidth={props.inline ? 210 : 135}
+              scrollParent={props.inline ? props.scrollParent : undefined}
+              onBackdropClick={props.inline ? props.onBackdropClick : undefined}
+            />
+          </div>
+        </Show>
 
         <Show when={nextOffset() && !loading()}>
           <button
