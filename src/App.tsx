@@ -1,4 +1,15 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import {
+  type Accessor,
+  For,
+  type Setter,
+  Show,
+  createEffect,
+  createSignal,
+  onCleanup,
+  onMount,
+  untrack,
+} from "solid-js";
+import type { Artwork } from "./stores/types";
 import { AuthModal } from "./components/AuthModal";
 import { Dropdown } from "./components/Dropdown";
 import { FeedLoader } from "./components/FpxLoader";
@@ -13,11 +24,11 @@ import {
   type FeedMode,
   type RankingMode,
   applyPendingHomeFeed,
+  feedCrossfadeTick,
   feedError,
   feedLoading,
   feedLoadingMore,
   feedMode,
-  feedSwapping,
   filteredArtworks,
   initialImagesReady,
   loadFeed,
@@ -50,6 +61,60 @@ export function App() {
   const [authOpen, setAuthOpen] = createSignal(false);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [bootChecked, setBootChecked] = createSignal(false);
+
+  type GridLayer = {
+    id: number;
+    frozen: Accessor<Artwork[] | null>;
+    setFrozen: Setter<Artwork[] | null>;
+    visible: Accessor<boolean>;
+    setVisible: Setter<boolean>;
+  };
+
+  const makeLayer = (id: number, initiallyVisible: boolean): GridLayer => {
+    const [frozen, setFrozen] = createSignal<Artwork[] | null>(null);
+    const [visible, setVisible] = createSignal(initiallyVisible);
+    return { id, frozen, setFrozen, visible, setVisible };
+  };
+
+  let nextLayerId = 2;
+  const [gridLayers, setGridLayers] = createSignal<GridLayer[]>([
+    makeLayer(1, true),
+  ]);
+  let crossfadeCleanupTimer: number | undefined;
+  let lastCrossfadeTick = 0;
+
+  createEffect(() => {
+    const tick = feedCrossfadeTick();
+    if (tick === 0 || tick === lastCrossfadeTick) return;
+    lastCrossfadeTick = tick;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const currentItems = untrack(() => filteredArtworks());
+    if (currentItems.length === 0) return;
+
+    const cur = untrack(() => gridLayers());
+    const prevActive = cur[cur.length - 1];
+    if (prevActive) {
+      prevActive.setFrozen([...currentItems]);
+    }
+    const next = makeLayer(nextLayerId++, false);
+    setGridLayers([...cur, next]);
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        next.setVisible(true);
+      });
+    });
+
+    if (crossfadeCleanupTimer !== undefined) clearTimeout(crossfadeCleanupTimer);
+    crossfadeCleanupTimer = window.setTimeout(() => {
+      setGridLayers([next]);
+    }, 220);
+  });
+
+  onCleanup(() => {
+    if (crossfadeCleanupTimer !== undefined) clearTimeout(crossfadeCleanupTimer);
+  });
 
   onMount(async () => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -317,36 +382,47 @@ export function App() {
             }
           >
             <div
-              class="flex flex-1 flex-col min-h-0 transition-opacity duration-150 ease-out motion-reduce:transition-none"
+              class="relative flex flex-1 flex-col min-h-0 transition-opacity duration-150 ease-out motion-reduce:transition-none"
               classList={{
-                "opacity-0 pointer-events-none": feedSwapping(),
                 "opacity-50 pointer-events-none":
-                  !feedSwapping() && feedLoading() && rawArtworks().length > 0,
-                "opacity-100":
-                  !feedSwapping() && (!feedLoading() || rawArtworks().length === 0),
+                  feedLoading() && rawArtworks().length > 0,
+                "opacity-100": !feedLoading() || rawArtworks().length === 0,
               }}
             >
-              <VirtualGrid
-                artworks={filteredArtworks()}
-                onSelect={(art, rect) =>
-                  openArtwork(
-                    art,
-                    0,
-                    false,
-                    rect
-                      ? {
-                          left: rect.left,
-                          top: rect.top,
-                          width: rect.width,
-                          height: rect.height,
-                        }
-                      : null,
-                  )
-                }
-                onToggleBookmark={(art) => void toggleBookmark(art)}
-                onLoadMore={() => void loadMoreFeed()}
-                loadingMore={feedLoadingMore()}
-              />
+              <For each={gridLayers()}>
+                {(layer) => (
+                  <div
+                    class="absolute inset-0 flex flex-col bg-neutral-950 transition-opacity duration-150 ease-out motion-reduce:transition-none"
+                    classList={{
+                      "opacity-100": layer.visible(),
+                      "opacity-0": !layer.visible(),
+                      "pointer-events-none": layer.frozen() !== null,
+                    }}
+                  >
+                    <VirtualGrid
+                      artworks={layer.frozen() ?? filteredArtworks()}
+                      onSelect={(art, rect) =>
+                        openArtwork(
+                          art,
+                          0,
+                          false,
+                          rect
+                            ? {
+                                left: rect.left,
+                                top: rect.top,
+                                width: rect.width,
+                                height: rect.height,
+                              }
+                            : null,
+                        )
+                      }
+                      onToggleBookmark={(art) => void toggleBookmark(art)}
+                      onLoadMore={() => void loadMoreFeed()}
+                      loadingMore={layer.frozen() === null && feedLoadingMore()}
+                    />
+                  </div>
+                )}
+              </For>
             </div>
           </Show>
         </Show>
