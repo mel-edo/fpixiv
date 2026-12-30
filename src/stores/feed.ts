@@ -293,6 +293,42 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
           try {
             const fresh = await fetchPage(null);
             if (fresh.items.length > 0) {
+              // Pre-decode the first 16 fresh thumbnails before swapping the grid
+              // so already-loaded cards never turn into blank boxes.
+              const batch = fresh.items.slice(0, 16);
+              const preload = Promise.all(
+                batch.map(
+                  (art) =>
+                    new Promise<void>((resolve) => {
+                      const p0 = art.pages[0];
+                      if (!p0) return resolve();
+                      const img = new Image();
+                      img.src = buildPximgUrl(
+                        art.id,
+                        0,
+                        "medium",
+                        p0.medium || p0.square_medium,
+                      );
+                      const finish = () => {
+                        decodedCardIds.add(art.id);
+                        resolve();
+                      };
+                      img.onload = () => {
+                        if (typeof img.decode === "function") {
+                          img.decode().then(finish).catch(finish);
+                        } else {
+                          finish();
+                        }
+                      };
+                      img.onerror = () => resolve();
+                    }),
+                ),
+              );
+              await Promise.race([
+                preload,
+                new Promise<void>((r) => setTimeout(r, 2500)),
+              ]);
+
               const entry = {
                 items: fresh.items,
                 nextOffset: fresh.next_offset,

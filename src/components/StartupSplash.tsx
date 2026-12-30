@@ -17,10 +17,10 @@ export function StartupSplash(props: StartupSplashProps) {
   const [visible, setVisible] = createSignal(true);
 
   onMount(() => {
-    const tFpx = setTimeout(() => setStage("fpx"), 420);
-    const tExpand = setTimeout(() => setStage("expanded"), 720);
-    const tDone = setTimeout(() => setAnimDone(true), 1150);
-    const tMax = setTimeout(() => setMaxElapsed(true), 3500);
+    const tFpx = setTimeout(() => setStage("fpx"), 580);
+    const tExpand = setTimeout(() => setStage("expanded"), 920);
+    const tDone = setTimeout(() => setAnimDone(true), 1450);
+    const tMax = setTimeout(() => setMaxElapsed(true), 3800);
 
     const interval = setInterval(() => {
       if (fadingOut()) return;
