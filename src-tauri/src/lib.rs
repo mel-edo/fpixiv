@@ -107,6 +107,52 @@ pub fn run() {
                 cancel_token,
             });
 
+            #[cfg(target_os = "linux")]
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.with_webview(|webview| {
+                    use std::ffi::{c_char, c_void};
+                    use webkit2gtk::{glib::translate::ToGlibPtr, WebViewExt};
+
+                    extern "C" {
+                        fn webkit_settings_get_all_features() -> *mut c_void;
+                        fn webkit_feature_list_find(
+                            feature_list: *mut c_void,
+                            identifier: *const c_char,
+                        ) -> *mut c_void;
+                        fn webkit_feature_list_unref(feature_list: *mut c_void);
+                        fn webkit_settings_set_feature_enabled(
+                            settings: *mut c_void,
+                            feature: *mut c_void,
+                            enabled: i32,
+                        );
+                    }
+
+                    if let Some(settings) = webview.inner().settings() {
+                        unsafe {
+                            let list = webkit_settings_get_all_features();
+                            if !list.is_null() {
+                                let feature = [
+                                    c"PreferPageRenderingUpdatesNear60FPSEnabled".as_ptr(),
+                                    c"PreferPageRenderingUpdatesNear60FPS".as_ptr(),
+                                ]
+                                .into_iter()
+                                .map(|id| webkit_feature_list_find(list, id))
+                                .find(|p| !p.is_null());
+
+                                if let Some(feat) = feature {
+                                    let settings_ptr = ToGlibPtr::<
+                                        *mut webkit2gtk::ffi::WebKitSettings,
+                                    >::to_glib_none(&settings)
+                                    .0 as *mut c_void;
+                                    webkit_settings_set_feature_enabled(settings_ptr, feat, 0);
+                                }
+                                webkit_feature_list_unref(list);
+                            }
+                        }
+                    }
+                });
+            }
+
             Ok(())
         })
         .register_asynchronous_uri_scheme_protocol("pximg", |ctx, request, responder| {
