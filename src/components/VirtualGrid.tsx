@@ -1,6 +1,8 @@
 import {
+  type Accessor,
   For,
   Show,
+  type Setter,
   createMemo,
   createSignal,
   onCleanup,
@@ -22,12 +24,19 @@ interface VirtualGridProps {
   loadingMore?: boolean;
 }
 
-interface PositionedCard {
-  artwork: Artwork;
+interface CardRect {
   x: number;
   y: number;
   width: number;
   height: number;
+}
+
+interface CardSlot {
+  id: number;
+  artwork: Accessor<Artwork>;
+  setArtwork: Setter<Artwork>;
+  rect: Accessor<CardRect>;
+  setRect: Setter<CardRect>;
 }
 
 const GAP = 12;
@@ -45,6 +54,7 @@ export function VirtualGrid(props: VirtualGridProps) {
 
   let rafId: number | null = null;
   let loadMoreTriggeredForCount = -1;
+  const slotMap = new Map<number, CardSlot>();
 
   onMount(() => {
     if (!containerRef) return;
@@ -71,9 +81,11 @@ export function VirtualGrid(props: VirtualGridProps) {
     const cols = Math.max(1, Math.floor((width + GAP) / (targetColWidth + GAP)));
     const colWidth = Math.floor((width - GAP * (cols - 1)) / cols);
     const colHeights = new Array<number>(cols).fill(PADDING);
-    const positioned: PositionedCard[] = [];
+    const buckets = new Map<number, CardSlot[]>();
+    const activeIds = new Set<number>();
 
     for (const artwork of props.artworks) {
+      activeIds.add(artwork.id);
       let shortest = 0;
       for (let i = 1; i < cols; i++) {
         if (colHeights[i] < colHeights[shortest]) {
@@ -83,40 +95,64 @@ export function VirtualGrid(props: VirtualGridProps) {
 
       const ratio =
         artwork.width > 0 ? artwork.height / artwork.width : 1.33;
-      // Clamp extreme aspect ratios in the grid while preserving exact container reservation
       const clampedRatio = Math.min(2.6, Math.max(0.4, ratio));
       const cardHeight = Math.round(colWidth * clampedRatio);
       const x = PADDING + shortest * (colWidth + GAP);
       const y = colHeights[shortest];
-
-      positioned.push({
-        artwork,
-        x,
-        y,
-        width: colWidth,
-        height: cardHeight,
-      });
-
       colHeights[shortest] = y + cardHeight + GAP;
-    }
 
-    const totalHeight = Math.max(...colHeights, 0) + PADDING;
+      let slot = slotMap.get(artwork.id);
+      if (!slot) {
+        const [artSig, setArtSig] = createSignal(artwork);
+        const [rectSig, setRectSig] = createSignal<CardRect>({
+          x,
+          y,
+          width: colWidth,
+          height: cardHeight,
+        });
+        slot = {
+          id: artwork.id,
+          artwork: artSig,
+          setArtwork: setArtSig,
+          rect: rectSig,
+          setRect: setRectSig,
+        };
+        slotMap.set(artwork.id, slot);
+      } else {
+        if (slot.artwork() !== artwork) {
+          slot.setArtwork(() => artwork);
+        }
+        const cur = slot.rect();
+        if (
+          cur.x !== x ||
+          cur.y !== y ||
+          cur.width !== colWidth ||
+          cur.height !== cardHeight
+        ) {
+          slot.setRect({ x, y, width: colWidth, height: cardHeight });
+        }
+      }
 
-    // Index cards into 500px vertical spatial buckets for O(1) viewport slicing
-    const buckets = new Map<number, PositionedCard[]>();
-    for (const card of positioned) {
-      const startB = Math.floor(card.y / SPATIAL_BUCKET_HEIGHT);
-      const endB = Math.floor((card.y + card.height) / SPATIAL_BUCKET_HEIGHT);
+      const startB = Math.floor(y / SPATIAL_BUCKET_HEIGHT);
+      const endB = Math.floor((y + cardHeight) / SPATIAL_BUCKET_HEIGHT);
       for (let b = startB; b <= endB; b++) {
         let arr = buckets.get(b);
         if (!arr) {
           arr = [];
           buckets.set(b, arr);
         }
-        arr.push(card);
+        arr.push(slot);
       }
     }
 
+    // Prune slots no longer in the filtered list
+    for (const id of slotMap.keys()) {
+      if (!activeIds.has(id)) {
+        slotMap.delete(id);
+      }
+    }
+
+    const totalHeight = Math.max(...colHeights, 0) + PADDING;
     return { buckets, totalHeight };
   });
 
@@ -128,13 +164,13 @@ export function VirtualGrid(props: VirtualGridProps) {
     const { buckets } = layout();
 
     const seen = new Set<number>();
-    const out: PositionedCard[] = [];
+    const out: CardSlot[] = [];
     for (let b = startB; b <= endB; b++) {
       const list = buckets.get(b);
       if (!list) continue;
       for (const item of list) {
-        if (!seen.has(item.artwork.id)) {
-          seen.add(item.artwork.id);
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
           out.push(item);
         }
       }
@@ -178,9 +214,9 @@ export function VirtualGrid(props: VirtualGridProps) {
         style={{ height: `${layout().totalHeight}px` }}
       >
         <For each={visibleCards()}>
-          {(card) => (
+          {(slot) => (
             <GridCard
-              card={card}
+              slot={slot}
               onSelect={props.onSelect}
               onToggleBookmark={props.onToggleBookmark}
             />
@@ -198,27 +234,28 @@ export function VirtualGrid(props: VirtualGridProps) {
 }
 
 interface GridCardProps {
-  card: PositionedCard;
+  slot: CardSlot;
   onSelect: (artwork: Artwork) => void;
   onToggleBookmark: (artwork: Artwork) => void;
 }
 
 function GridCard(props: GridCardProps) {
-  const [decoded, setDecoded] = createSignal(
-    decodedCardIds.has(props.card.artwork.id),
-  );
+  const artwork = () => props.slot.artwork();
+  const rect = () => props.slot.rect();
+  const [decoded, setDecoded] = createSignal(decodedCardIds.has(artwork().id));
   const [showTags, setShowTags] = createSignal(false);
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
   let tagTimer: ReturnType<typeof setTimeout> | undefined;
 
   const handleMouseEnter = () => {
-    const page0 = props.card.artwork.pages[0];
+    const art = artwork();
+    const page0 = art.pages[0];
     if (page0?.large) {
       hoverTimer = setTimeout(() => {
         void invoke("prefetch_hover", {
           items: [
             {
-              illust_id: props.card.artwork.id,
+              illust_id: art.id,
               page_index: 0,
               tier: "large",
               url: page0.large,
@@ -248,14 +285,14 @@ function GridCard(props: GridCardProps) {
 
   onCleanup(handleMouseLeave);
 
-  const r18Label = () => getR18Label(props.card.artwork);
+  const r18Label = () => getR18Label(artwork());
 
   const thumbUrl = () => {
-    const page0 = props.card.artwork.pages[0];
+    const art = artwork();
+    const page0 = art.pages[0];
     if (!page0) return "";
-    // Use `medium` in the grid so opening the viewer has `medium` pre-cached at 0ms.
     return buildPximgUrl(
-      props.card.artwork.id,
+      art.id,
       0,
       "medium",
       page0.medium || page0.square_medium,
@@ -264,7 +301,7 @@ function GridCard(props: GridCardProps) {
 
   const handleLoad = (e: Event) => {
     const markDecoded = () => {
-      decodedCardIds.add(props.card.artwork.id);
+      decodedCardIds.add(artwork().id);
       setDecoded(true);
     };
     if (decoded()) return;
@@ -281,36 +318,36 @@ function GridCard(props: GridCardProps) {
       onClick={(e) => {
         if (e.ctrlKey || e.metaKey) {
           e.preventDefault();
-          enqueueArtwork(props.card.artwork);
+          enqueueArtwork(artwork());
           return;
         }
-        props.onSelect(props.card.artwork);
+        props.onSelect(artwork());
       }}
       onAuxClick={(e) => {
         if (e.button === 1) {
           e.preventDefault();
-          enqueueArtwork(props.card.artwork);
+          enqueueArtwork(artwork());
         }
       }}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       class="group absolute overflow-hidden rounded-lg bg-neutral-900 border border-neutral-800/70 cursor-pointer"
       style={{
-        transform: `translate3d(${props.card.x}px, ${props.card.y}px, 0)`,
-        width: `${props.card.width}px`,
-        height: `${props.card.height}px`,
+        transform: `translate3d(${rect().x}px, ${rect().y}px, 0)`,
+        width: `${rect().width}px`,
+        height: `${rect().height}px`,
         contain: "layout style paint",
       }}
     >
       <img
         ref={(el) => {
           if (el.complete && el.naturalWidth > 0) {
-            decodedCardIds.add(props.card.artwork.id);
+            decodedCardIds.add(artwork().id);
             setDecoded(true);
           }
         }}
         src={thumbUrl()}
-        alt={props.card.artwork.title}
+        alt={artwork().title}
         decoding="async"
         onLoad={handleLoad}
         class="h-full w-full object-cover"
@@ -329,21 +366,21 @@ function GridCard(props: GridCardProps) {
             </span>
           )}
         </Show>
-        <Show when={props.card.artwork.is_ai_generated}>
+        <Show when={artwork().is_ai_generated}>
           <span class="rounded bg-amber-500/80 px-1.5 py-0.5 text-[10px] font-bold text-black">
             AI
           </span>
         </Show>
-        <Show when={props.card.artwork.page_count > 1}>
+        <Show when={artwork().page_count > 1}>
           <span class="rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-            {props.card.artwork.page_count}P
+            {artwork().page_count}P
           </span>
         </Show>
       </div>
 
       {/* Hover overlay: smooth animated tags in bottom third + title, artist, and circular bookmark */}
       <div class="absolute inset-x-0 bottom-0 flex max-h-[36%] flex-col justify-end gap-1.5 bg-gradient-to-t from-black/90 via-black/65 to-transparent p-2.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
-        <Show when={props.card.artwork.tags.length > 0}>
+        <Show when={artwork().tags.length > 0}>
           <div
             class="flex flex-wrap gap-1 overflow-hidden transition-all duration-200 ease-out"
             classList={{
@@ -351,7 +388,7 @@ function GridCard(props: GridCardProps) {
               "max-h-0 opacity-0 translate-y-1.5": !showTags(),
             }}
           >
-            <For each={props.card.artwork.tags}>
+            <For each={artwork().tags}>
               {(tag) => (
                 <span class="rounded bg-white/15 px-1.5 py-0.5 text-[10px] leading-tight text-neutral-100 truncate max-w-[9rem]">
                   #{tag.translated_name || tag.name}
@@ -364,25 +401,25 @@ function GridCard(props: GridCardProps) {
         <div class="flex items-end justify-between gap-2">
           <div class="min-w-0">
             <div class="truncate text-xs font-medium text-white">
-              {props.card.artwork.title}
+              {artwork().title}
             </div>
             <div class="truncate text-[11px] text-neutral-300">
-              {props.card.artwork.user_name}
+              {artwork().user_name}
             </div>
           </div>
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              props.onToggleBookmark(props.card.artwork);
+              props.onToggleBookmark(artwork());
             }}
             class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs leading-none transition-colors"
             classList={{
-              "bg-rose-500 text-white": props.card.artwork.is_bookmarked,
+              "bg-rose-500 text-white": artwork().is_bookmarked,
               "bg-black/60 text-neutral-200 hover:bg-rose-500/80":
-                !props.card.artwork.is_bookmarked,
+                !artwork().is_bookmarked,
             }}
-            title={props.card.artwork.is_bookmarked ? "Remove bookmark" : "Bookmark"}
+            title={artwork().is_bookmarked ? "Remove bookmark" : "Bookmark"}
           >
             ♥
           </button>
