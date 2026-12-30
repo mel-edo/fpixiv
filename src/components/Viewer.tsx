@@ -734,6 +734,52 @@ export function Viewer(props: ViewerProps) {
                   />
                 </div>
               </Show>
+
+              {/* Up Next strip showing the next 4 queued thumbnails */}
+              <Show when={!zenMode() && viewerQueue().length > 0}>
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  class="absolute bottom-4 right-4 flex items-center gap-1.5 rounded-xl border border-neutral-800/80 bg-neutral-900/85 p-1.5 backdrop-blur-md shadow-lg"
+                >
+                  <span class="px-1 text-[10px] font-medium uppercase tracking-wider text-neutral-400">
+                    Up Next
+                  </span>
+                  <For each={viewerQueue().slice(0, 4)}>
+                    {(item) => (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          removeFromQueue(item.id);
+                          openArtwork(item, 0, true);
+                        }}
+                        title={item.title}
+                        class="group relative h-10 w-10 overflow-hidden rounded-lg border border-neutral-700 hover:border-sky-400 transition-colors"
+                      >
+                        <img
+                          src={
+                            item.pages[0]
+                              ? buildPximgUrl(
+                                  item.id,
+                                  0,
+                                  "square_medium",
+                                  item.pages[0].square_medium ||
+                                    item.pages[0].medium,
+                                )
+                              : ""
+                          }
+                          alt={item.title}
+                          class="h-full w-full object-cover"
+                        />
+                      </button>
+                    )}
+                  </For>
+                  <Show when={viewerQueue().length > 4}>
+                    <span class="px-1.5 text-[10px] font-mono text-neutral-400">
+                      +{viewerQueue().length - 4}
+                    </span>
+                  </Show>
+                </div>
+              </Show>
             </div>
           </Show>
 

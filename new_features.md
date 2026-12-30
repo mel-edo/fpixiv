@@ -36,7 +36,7 @@
 - [x] **Weighted disk eviction.** Protect `medium` and `large` longer by weighting eviction by size tier.
 
 ### UX
-- [ ] **Up Next strip** showing the next 3–4 queued thumbnails.
+- [x] **Up Next strip** showing the next 3–4 queued thumbnails.
 - [ ] **Related panel as a second masonry**, reusing `VirtualGrid` and progressive images.
 - [ ] **Live tag match count** while typing a boolean query, debounced.
 - [ ] **Download original.**
