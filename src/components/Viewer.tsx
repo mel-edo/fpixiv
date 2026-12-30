@@ -26,14 +26,12 @@ import {
   setShowRelated,
   setViewMode,
   setViewerQuality,
-  setZenMode,
   showComments,
   showMetadata,
   showRelated,
   viewMode,
   viewerQuality,
   viewerQueue,
-  zenMode,
 } from "../stores/viewer";
 import { toggleBookmark } from "../stores/feed";
 import { appendTagToQuery, setQueryText } from "../stores/query";
@@ -57,6 +55,8 @@ export function Viewer(props: ViewerProps) {
   const [panX, setPanX] = createSignal(0);
   const [panY, setPanY] = createSignal(0);
   const [dragging, setDragging] = createSignal(false);
+  const [heartPopping, setHeartPopping] = createSignal(false);
+  let heartPopTimer: ReturnType<typeof setTimeout> | undefined;
   const [queueHovered, setQueueHovered] = createSignal(false);
   let queueHoverTimer: number | undefined;
   const openQueueHover = () => {
@@ -133,6 +133,7 @@ export function Viewer(props: ViewerProps) {
   onCleanup(() => {
     if (flipRafId !== null) cancelAnimationFrame(flipRafId);
     if (flipCleanupTimer !== undefined) clearTimeout(flipCleanupTimer);
+    if (heartPopTimer !== undefined) clearTimeout(heartPopTimer);
   });
 
   // Trigger FLIP grow animation once when opening from a grid thumbnail.
@@ -301,11 +302,7 @@ export function Viewer(props: ViewerProps) {
       switch (e.key) {
         case "Escape":
           e.preventDefault();
-          if (zenMode()) {
-            setZenMode(false);
-          } else {
-            closeViewer();
-          }
+          closeViewer();
           break;
         case "ArrowLeft":
         case "a":
@@ -328,11 +325,6 @@ export function Viewer(props: ViewerProps) {
         case " ":
           e.preventDefault();
           toggleFitZoom();
-          break;
-        case "f":
-        case "F":
-          e.preventDefault();
-          setZenMode((z) => !z);
           break;
         case "o":
         case "O":
@@ -461,9 +453,8 @@ export function Viewer(props: ViewerProps) {
 
   return (
     <div class="fixed inset-0 z-40 flex flex-col bg-black/80 backdrop-blur-md text-neutral-100 animate-viewer-fade">
-      {/* Top Toolbar (hidden in Zen Mode) */}
-      <Show when={!zenMode()}>
-        <header class="flex h-12 shrink-0 items-center justify-between border-b border-neutral-800/80 bg-neutral-950/90 px-4 backdrop-blur-md">
+      {/* Top Toolbar */}
+      <header class="flex h-12 shrink-0 items-center justify-between border-b border-neutral-800/80 bg-neutral-950/90 px-4 backdrop-blur-md">
           <div class="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -547,21 +538,6 @@ export function Viewer(props: ViewerProps) {
 
             <button
               type="button"
-              onClick={() => void toggleBookmark(artwork())}
-              class="rounded-lg border px-2.5 py-1 text-xs font-medium"
-              classList={{
-                "border-rose-500/50 bg-rose-500/15 text-rose-300":
-                  artwork().is_bookmarked,
-                "border-neutral-700 text-neutral-300 hover:bg-neutral-800":
-                  !artwork().is_bookmarked,
-              }}
-              title="Bookmark (B)"
-            >
-              ♥ {artwork().total_bookmarks}
-            </button>
-
-            <button
-              type="button"
               onClick={() => setShowComments((c) => !c)}
               class="rounded-lg border px-2.5 py-1 text-xs"
               classList={{
@@ -594,18 +570,8 @@ export function Viewer(props: ViewerProps) {
             >
               Info
             </button>
-
-            <button
-              type="button"
-              onClick={() => setZenMode(true)}
-              class="rounded-lg border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800"
-              title="Zen Mode (F)"
-            >
-              Zen
-            </button>
           </div>
         </header>
-      </Show>
 
       {/* Main Viewer Body */}
       <div class="relative flex flex-1 min-h-0 overflow-hidden">
@@ -800,7 +766,47 @@ export function Viewer(props: ViewerProps) {
                 ›
               </button>
 
-              <Show when={!zenMode() && artwork().page_count > 1}>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setHeartPopping(false);
+                  requestAnimationFrame(() => setHeartPopping(true));
+                  if (heartPopTimer !== undefined) clearTimeout(heartPopTimer);
+                  heartPopTimer = window.setTimeout(
+                    () => setHeartPopping(false),
+                    190,
+                  );
+                  void toggleBookmark(artwork());
+                }}
+                class="absolute bottom-4 left-4 z-20 flex h-10 w-10 items-center justify-center rounded-full border shadow-lg transition-colors"
+                classList={{
+                  "animate-heart-pop": heartPopping(),
+                  "border-rose-400/60 bg-rose-500 text-white":
+                    artwork().is_bookmarked,
+                  "border-white/15 bg-black/60 text-neutral-200 backdrop-blur-md hover:border-rose-400/50 hover:bg-rose-500/80 hover:text-white":
+                    !artwork().is_bookmarked,
+                }}
+                title={`Bookmark (B) · ${artwork().total_bookmarks}`}
+                aria-label={
+                  artwork().is_bookmarked ? "Remove bookmark" : "Bookmark"
+                }
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill={artwork().is_bookmarked ? "currentColor" : "none"}
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  class="h-4.5 w-4.5 translate-y-[0.5px]"
+                >
+                  <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+                </svg>
+              </button>
+
+              <Show when={artwork().page_count > 1}>
                 <div class="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2">
                   <PrefetchBar
                     illustId={artwork().id}
@@ -815,19 +821,17 @@ export function Viewer(props: ViewerProps) {
           </Show>
 
           {/* Inline Related Artworks Section (scroll down to view, just like Pixiv) */}
-          <Show when={!zenMode()}>
-            <RelatedPanel
-              illustId={artwork().id}
-              onSelectArtwork={(rel) => openArtwork(rel, 0, true)}
-              onBackdropClick={closeViewer}
-              scrollParent={scrollRef}
-              inline={true}
-            />
-          </Show>
+          <RelatedPanel
+            illustId={artwork().id}
+            onSelectArtwork={(rel) => openArtwork(rel, 0, true)}
+            onBackdropClick={closeViewer}
+            scrollParent={scrollRef}
+            inline={true}
+          />
         </div>
 
         {/* Collapsible Metadata Sidebar */}
-        <Show when={!zenMode() && showMetadata()}>
+        <Show when={showMetadata()}>
           <aside class="w-72 shrink-0 overflow-y-auto border-l border-neutral-800 bg-neutral-900/70 p-4 space-y-4 text-xs">
             <div>
               <h3 class="text-sm font-semibold text-white">{artwork().title}</h3>
@@ -886,7 +890,7 @@ export function Viewer(props: ViewerProps) {
         </Show>
 
         {/* Lazy-Loaded Comments Drawer */}
-        <Show when={!zenMode() && showComments()}>
+        <Show when={showComments()}>
           <CommentsDrawer
             illustId={artwork().id}
             onClose={() => setShowComments(false)}
@@ -894,7 +898,7 @@ export function Viewer(props: ViewerProps) {
         </Show>
 
         {/* Related / Similar Artworks Panel */}
-        <Show when={!zenMode() && showRelated()}>
+        <Show when={showRelated()}>
           <RelatedPanel
             illustId={artwork().id}
             onSelectArtwork={(rel) => openArtwork(rel, 0, true)}
@@ -903,7 +907,7 @@ export function Viewer(props: ViewerProps) {
         </Show>
 
         {/* Sticky Bottom-Right Expandable Up Next Queue */}
-        <Show when={!zenMode() && viewerQueue().length > 0}>
+        <Show when={viewerQueue().length > 0}>
           <div
             onClick={(e) => e.stopPropagation()}
             onMouseEnter={openQueueHover}

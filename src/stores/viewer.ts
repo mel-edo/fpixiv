@@ -18,7 +18,6 @@ const [openSourceRect, setOpenSourceRect] = createSignal<SourceRect | null>(null
 const [currentPage, setCurrentPage] = createSignal(0);
 const [viewMode, setViewMode] = createSignal<ViewMode>("single");
 const [viewerQuality, setViewerQuality] = createSignal<ViewerQuality>("large");
-const [zenMode, setZenMode] = createSignal(false);
 const [showMetadata, setShowMetadata] = createSignal(true);
 const [showComments, setShowComments] = createSignal(false);
 const [showRelated, setShowRelated] = createSignal(false);
@@ -98,7 +97,6 @@ export function closeViewer() {
   setActiveArtwork(null);
   setOpenSourceRect(null);
   setHistoryStack([]);
-  setZenMode(false);
   setShowComments(false);
 }
 
@@ -112,8 +110,6 @@ export {
   setViewMode,
   viewerQuality,
   setViewerQuality,
-  zenMode,
-  setZenMode,
   showMetadata,
   setShowMetadata,
   showComments,
