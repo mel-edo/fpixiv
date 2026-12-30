@@ -3,11 +3,12 @@ pub mod singleflight;
 
 use std::str::FromStr;
 use std::sync::Arc;
+use std::time::Instant;
 use tauri::http::{header, Request, Response, StatusCode};
-use tracing::warn;
+use tracing::{info, warn};
 use url::Url;
 
-use crate::cache::TwoTierCache;
+use crate::cache::{CacheHitSource, TwoTierCache};
 use crate::error::{AppError, AppResult};
 use crate::models::{CacheKey, CachedImage, SizeTier};
 use singleflight::Singleflight;
@@ -40,8 +41,26 @@ impl ImageProxy {
 
     /// Resolves an image via `L1 -> L2 -> Network (singleflight-deduplicated)`.
     pub async fn get_or_fetch(&self, key: &CacheKey, upstream_url: &str) -> AppResult<CachedImage> {
-        if let Some(hit) = self.cache.get(key).await? {
-            return Ok(hit);
+        let (img, _) = self.get_or_fetch_with_source(key, upstream_url).await?;
+        Ok(img)
+    }
+
+    /// Resolves an image via `L1 -> L2 -> Network`, returning the hit source and logging timing.
+    pub async fn get_or_fetch_with_source(
+        &self,
+        key: &CacheKey,
+        upstream_url: &str,
+    ) -> AppResult<(CachedImage, CacheHitSource)> {
+        let started = Instant::now();
+        if let Some((hit, source)) = self.cache.get_with_source(key).await? {
+            info!(
+                key = %key.as_storage_key(),
+                source = source.as_str(),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                bytes = hit.bytes.len(),
+                "pximg served"
+            );
+            return Ok((hit, source));
         }
 
         let storage_key = key.as_storage_key();
@@ -50,7 +69,8 @@ impl ImageProxy {
         let key_owned = key.clone();
         let url_owned = upstream_url.to_owned();
 
-        self.singleflight
+        let img = self
+            .singleflight
             .do_work(&storage_key, move || async move {
                 // Re-check cache in case a previous flight just populated it.
                 if let Some(hit) = cache.get(&key_owned).await? {
@@ -85,7 +105,16 @@ impl ImageProxy {
 
                 Ok(image)
             })
-            .await
+            .await?;
+
+        info!(
+            key = %storage_key,
+            source = CacheHitSource::Network.as_str(),
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            bytes = img.bytes.len(),
+            "pximg served"
+        );
+        Ok((img, CacheHitSource::Network))
     }
 }
 
@@ -187,8 +216,8 @@ pub async fn handle_pximg_request(
         }
     };
 
-    match proxy.get_or_fetch(&parsed.key, &parsed.upstream_url).await {
-        Ok(img) => {
+    match proxy.get_or_fetch_with_source(&parsed.key, &parsed.upstream_url).await {
+        Ok((img, source)) => {
             let content_type = if img.content_type.is_empty() {
                 mime_from_ext(&parsed.ext).to_owned()
             } else {
@@ -200,6 +229,7 @@ pub async fn handle_pximg_request(
                 .header(header::CONTENT_TYPE, content_type)
                 .header(header::CACHE_CONTROL, "public, max-age=31536000, immutable")
                 .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .header("X-Cache-Source", source.as_str())
                 .body(img.bytes.to_vec())
                 .unwrap_or_else(|e| error_response(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
         }

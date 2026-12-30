@@ -10,6 +10,24 @@ use crate::models::{CacheKey, CachedImage};
 use l1::{L1Cache, DEFAULT_L1_MAX_BYTES};
 use l2::{L2Cache, DEFAULT_L2_MAX_BYTES};
 
+/// Origin of a cache lookup or proxy fetch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CacheHitSource {
+    L1,
+    L2,
+    Network,
+}
+
+impl CacheHitSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::L1 => "L1",
+            Self::L2 => "L2",
+            Self::Network => "NETWORK",
+        }
+    }
+}
+
 /// Two-tier image cache: L1 bounded in-memory LRU (`moka`) + L2 SQLite-indexed disk blobs.
 ///
 /// Lookup order: `L1 Memory -> L2 Disk (promotes to L1) -> Network`.
@@ -32,15 +50,23 @@ impl TwoTierCache {
 
     /// Looks up `key` in L1, falling back to L2 and promoting L2 hits into L1.
     pub async fn get(&self, key: &CacheKey) -> AppResult<Option<CachedImage>> {
+        Ok(self.get_with_source(key).await?.map(|(img, _)| img))
+    }
+
+    /// Looks up `key` in L1/L2 and returns the payload paired with its hit source.
+    pub async fn get_with_source(
+        &self,
+        key: &CacheKey,
+    ) -> AppResult<Option<(CachedImage, CacheHitSource)>> {
         let storage_key = key.as_storage_key();
 
         if let Some(hit) = self.l1.get(&storage_key).await {
-            return Ok(Some(hit));
+            return Ok(Some((hit, CacheHitSource::L1)));
         }
 
         if let Some(disk_hit) = self.l2.get(&storage_key).await? {
             self.l1.insert(storage_key, disk_hit.clone()).await;
-            return Ok(Some(disk_hit));
+            return Ok(Some((disk_hit, CacheHitSource::L2)));
         }
 
         Ok(None)

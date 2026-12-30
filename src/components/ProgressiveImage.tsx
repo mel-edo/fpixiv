@@ -51,9 +51,19 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
   createEffect(() => {
     const med = mediumSrc();
     const hiRes = targetSrc();
+    const startedAt = performance.now();
 
     if (!hiRes || hiRes === med || decodedHiResUrls.has(hiRes)) {
-      if (hiRes) decodedHiResUrls.add(hiRes);
+      if (hiRes) {
+        decodedHiResUrls.add(hiRes);
+        console.debug("[perf] time-to-sharp", {
+          illustId: props.illustId,
+          page: props.page,
+          tier: props.targetTier,
+          ms: 0,
+          cached: true,
+        });
+      }
       setDisplaySrc(hiRes || med);
       setUpgraded(true);
       return;
@@ -71,6 +81,13 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
       decodedHiResUrls.add(hiRes);
       setDisplaySrc(hiRes);
       setUpgraded(true);
+      console.debug("[perf] time-to-sharp", {
+        illustId: props.illustId,
+        page: props.page,
+        tier: props.targetTier,
+        ms: Math.round(performance.now() - startedAt),
+        cached: false,
+      });
     };
 
     if (loader.complete && loader.naturalWidth > 0) {
