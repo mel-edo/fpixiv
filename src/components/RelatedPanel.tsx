@@ -11,6 +11,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Artwork, PaginatedArtworks } from "../stores/types";
 import { isArtworkBlacklisted } from "../stores/blacklist";
 import { uiZoom } from "../stores/ui";
+import { getR18Label } from "../utils/artwork";
 import { buildPximgUrl } from "../utils/pximg";
 
 interface RelatedPanelProps {
@@ -177,43 +178,16 @@ export function RelatedPanel(props: RelatedPanelProps) {
           style={{ height: `${masonry().totalHeight}px` }}
         >
           <For each={masonry().cards}>
-            {(card) => {
-              const p0 = card.art.pages[0];
-              const src = p0
-                ? buildPximgUrl(
-                    card.art.id,
-                    0,
-                    "medium",
-                    p0.medium || p0.square_medium,
-                  )
-                : "";
-              return (
-                <button
-                  type="button"
-                  onClick={() => props.onSelectArtwork(card.art)}
-                  class="group absolute overflow-hidden rounded-lg border border-neutral-800/80 bg-neutral-900 text-left"
-                  style={{
-                    transform: `translate3d(${card.x}px, ${card.y}px, 0)`,
-                    width: `${card.width}px`,
-                    height: `${card.height}px`,
-                    contain: "layout style paint",
-                  }}
-                >
-                  <img
-                    src={src}
-                    alt={card.art.title}
-                    loading="lazy"
-                    decoding="async"
-                    class="h-full w-full object-cover"
-                  />
-                  <Show when={card.art.page_count > 1}>
-                    <span class="absolute top-1.5 right-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                      {card.art.page_count}P
-                    </span>
-                  </Show>
-                </button>
-              );
-            }}
+            {(card) => (
+              <RelatedCard
+                art={card.art}
+                x={card.x}
+                y={card.y}
+                width={card.width}
+                height={card.height}
+                onSelect={props.onSelectArtwork}
+              />
+            )}
           </For>
         </div>
 
@@ -232,5 +206,103 @@ export function RelatedPanel(props: RelatedPanelProps) {
         </Show>
       </div>
     </aside>
+  );
+}
+
+interface RelatedCardProps {
+  art: Artwork;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  onSelect: (artwork: Artwork) => void;
+}
+
+function RelatedCard(props: RelatedCardProps) {
+  const [showTags, setShowTags] = createSignal(false);
+  let tagTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const handleMouseEnter = () => {
+    tagTimer = setTimeout(() => setShowTags(true), 280);
+  };
+
+  const handleMouseLeave = () => {
+    if (tagTimer !== undefined) {
+      clearTimeout(tagTimer);
+      tagTimer = undefined;
+    }
+    setShowTags(false);
+  };
+
+  onCleanup(handleMouseLeave);
+
+  const src = () => {
+    const p0 = props.art.pages[0];
+    return p0
+      ? buildPximgUrl(
+          props.art.id,
+          0,
+          "medium",
+          p0.medium || p0.square_medium,
+        )
+      : "";
+  };
+
+  const r18Label = () => getR18Label(props.art);
+
+  return (
+    <button
+      type="button"
+      onClick={() => props.onSelect(props.art)}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      class="group absolute overflow-hidden rounded-lg border border-neutral-800/80 bg-neutral-900 text-left"
+      style={{
+        transform: `translate3d(${props.x}px, ${props.y}px, 0)`,
+        width: `${props.width}px`,
+        height: `${props.height}px`,
+        contain: "layout style paint",
+      }}
+    >
+      <img
+        src={src()}
+        alt={props.art.title}
+        loading="lazy"
+        decoding="async"
+        class="h-full w-full object-cover"
+      />
+
+      <div class="pointer-events-none absolute top-1.5 right-1.5 flex items-center gap-1">
+        <Show when={r18Label()}>
+          {(label) => (
+            <span class="rounded bg-rose-600/90 px-1.5 py-0.5 text-[10px] font-bold text-white">
+              {label()}
+            </span>
+          )}
+        </Show>
+        <Show when={props.art.is_ai_generated}>
+          <span class="rounded bg-amber-500/80 px-1.5 py-0.5 text-[10px] font-bold text-black">
+            AI
+          </span>
+        </Show>
+        <Show when={props.art.page_count > 1}>
+          <span class="rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+            {props.art.page_count}P
+          </span>
+        </Show>
+      </div>
+
+      <Show when={showTags() && props.art.tags.length > 0}>
+        <div class="pointer-events-none absolute inset-x-0 bottom-0 flex max-h-[34%] flex-wrap gap-1 overflow-hidden bg-gradient-to-t from-black/90 via-black/65 to-transparent p-2">
+          <For each={props.art.tags}>
+            {(tag) => (
+              <span class="rounded bg-white/15 px-1.5 py-0.5 text-[10px] leading-tight text-neutral-100 truncate max-w-[8rem]">
+                #{tag.translated_name || tag.name}
+              </span>
+            )}
+          </For>
+        </div>
+      </Show>
+    </button>
   );
 }

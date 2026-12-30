@@ -9,6 +9,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import type { Artwork } from "../stores/types";
 import { uiZoom } from "../stores/ui";
+import { getR18Label } from "../utils/artwork";
 import { buildPximgUrl } from "../utils/pximg";
 import { BoundedSet } from "../utils/lruSet";
 
@@ -208,23 +209,30 @@ function GridCard(props: GridCardProps) {
   const [decoded, setDecoded] = createSignal(
     decodedCardIds.has(props.card.artwork.id),
   );
+  const [showTags, setShowTags] = createSignal(false);
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  let tagTimer: ReturnType<typeof setTimeout> | undefined;
 
   const handleMouseEnter = () => {
     const page0 = props.card.artwork.pages[0];
-    if (!page0?.large) return;
-    hoverTimer = setTimeout(() => {
-      void invoke("prefetch_low_priority", {
-        items: [
-          {
-            illust_id: props.card.artwork.id,
-            page_index: 0,
-            tier: "large",
-            url: page0.large,
-          },
-        ],
-      });
-    }, 90);
+    if (page0?.large) {
+      hoverTimer = setTimeout(() => {
+        void invoke("prefetch_low_priority", {
+          items: [
+            {
+              illust_id: props.card.artwork.id,
+              page_index: 0,
+              tier: "large",
+              url: page0.large,
+            },
+          ],
+        });
+      }, 90);
+    }
+
+    tagTimer = setTimeout(() => {
+      setShowTags(true);
+    }, 280);
   };
 
   const handleMouseLeave = () => {
@@ -232,9 +240,16 @@ function GridCard(props: GridCardProps) {
       clearTimeout(hoverTimer);
       hoverTimer = undefined;
     }
+    if (tagTimer !== undefined) {
+      clearTimeout(tagTimer);
+      tagTimer = undefined;
+    }
+    setShowTags(false);
   };
 
   onCleanup(handleMouseLeave);
+
+  const r18Label = () => getR18Label(props.card.artwork);
 
   const thumbUrl = () => {
     const page0 = props.card.artwork.pages[0];
@@ -295,6 +310,13 @@ function GridCard(props: GridCardProps) {
 
       {/* Top-right badges */}
       <div class="pointer-events-none absolute top-2 right-2 flex items-center gap-1">
+        <Show when={r18Label()}>
+          {(label) => (
+            <span class="rounded bg-rose-600/90 px-1.5 py-0.5 text-[10px] font-bold text-white">
+              {label()}
+            </span>
+          )}
+        </Show>
         <Show when={props.card.artwork.is_ai_generated}>
           <span class="rounded bg-amber-500/80 px-1.5 py-0.5 text-[10px] font-bold text-black">
             AI
@@ -307,32 +329,46 @@ function GridCard(props: GridCardProps) {
         </Show>
       </div>
 
-      {/* Hover overlay with title, artist, and quick bookmark */}
-      <div class="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-2.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
-        <div class="min-w-0">
-          <div class="truncate text-xs font-medium text-white">
-            {props.card.artwork.title}
+      {/* Hover overlay: delayed tags in bottom third + title, artist, and circular bookmark */}
+      <div class="absolute inset-x-0 bottom-0 flex max-h-[36%] flex-col justify-end gap-1.5 bg-gradient-to-t from-black/90 via-black/65 to-transparent p-2.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+        <Show when={showTags() && props.card.artwork.tags.length > 0}>
+          <div class="flex flex-wrap gap-1 overflow-hidden max-h-14">
+            <For each={props.card.artwork.tags}>
+              {(tag) => (
+                <span class="rounded bg-white/15 px-1.5 py-0.5 text-[10px] leading-tight text-neutral-100 truncate max-w-[9rem]">
+                  #{tag.translated_name || tag.name}
+                </span>
+              )}
+            </For>
           </div>
-          <div class="truncate text-[11px] text-neutral-300">
-            {props.card.artwork.user_name}
+        </Show>
+
+        <div class="flex items-end justify-between gap-2">
+          <div class="min-w-0">
+            <div class="truncate text-xs font-medium text-white">
+              {props.card.artwork.title}
+            </div>
+            <div class="truncate text-[11px] text-neutral-300">
+              {props.card.artwork.user_name}
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              props.onToggleBookmark(props.card.artwork);
+            }}
+            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs leading-none transition-colors"
+            classList={{
+              "bg-rose-500 text-white": props.card.artwork.is_bookmarked,
+              "bg-black/60 text-neutral-200 hover:bg-rose-500/80":
+                !props.card.artwork.is_bookmarked,
+            }}
+            title={props.card.artwork.is_bookmarked ? "Remove bookmark" : "Bookmark"}
+          >
+            ♥
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            props.onToggleBookmark(props.card.artwork);
-          }}
-          class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs leading-none transition-colors"
-          classList={{
-            "bg-rose-500 text-white": props.card.artwork.is_bookmarked,
-            "bg-black/60 text-neutral-200 hover:bg-rose-500/80":
-              !props.card.artwork.is_bookmarked,
-          }}
-          title={props.card.artwork.is_bookmarked ? "Remove bookmark" : "Bookmark"}
-        >
-          ♥
-        </button>
       </div>
     </div>
   );
