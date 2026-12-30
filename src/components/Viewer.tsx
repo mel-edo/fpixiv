@@ -789,6 +789,7 @@ export function Viewer(props: ViewerProps) {
               illustId={artwork().id}
               onSelectArtwork={(rel) => openArtwork(rel, 0, true)}
               onBackdropClick={closeViewer}
+              scrollParent={scrollRef}
               inline={true}
             />
           </Show>

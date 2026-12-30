@@ -19,9 +19,12 @@ import { decodedCardIds } from "../utils/lruSet";
 interface VirtualGridProps {
   artworks: Artwork[];
   onSelect: (artwork: Artwork) => void;
-  onToggleBookmark: (artwork: Artwork) => void;
+  onToggleBookmark?: (artwork: Artwork) => void;
   onLoadMore: () => void;
   loadingMore?: boolean;
+  targetCardWidth?: number;
+  scrollParent?: HTMLDivElement;
+  onBackdropClick?: () => void;
 }
 
 interface CardRect {
@@ -62,7 +65,11 @@ export function VirtualGrid(props: VirtualGridProps) {
     const updateSize = () => {
       if (!containerRef) return;
       setContainerWidth(containerRef.clientWidth);
-      setViewportHeight(containerRef.clientHeight);
+      setViewportHeight(
+        props.scrollParent
+          ? props.scrollParent.clientHeight
+          : containerRef.clientHeight,
+      );
     };
 
     const onWindowBlur = () => {
@@ -74,16 +81,25 @@ export function VirtualGrid(props: VirtualGridProps) {
     ro.observe(containerRef);
     window.addEventListener("blur", onWindowBlur);
 
+    const sp = props.scrollParent;
+    if (sp) {
+      sp.addEventListener("scroll", handleScroll, { passive: true });
+    }
+
     onCleanup(() => {
       ro.disconnect();
       window.removeEventListener("blur", onWindowBlur);
+      if (sp) {
+        sp.removeEventListener("scroll", handleScroll);
+      }
       if (rafId !== null) cancelAnimationFrame(rafId);
     });
   });
 
   const layout = createMemo(() => {
-    const width = Math.max(320, containerWidth() - PADDING * 2);
-    const targetColWidth = Math.round(250 * (uiZoom() / 100));
+    const width = Math.max(240, containerWidth() - PADDING * 2);
+    const baseWidth = props.targetCardWidth ?? 250;
+    const targetColWidth = Math.round(baseWidth * (uiZoom() / 100));
     const cols = Math.max(1, Math.floor((width + GAP) / (targetColWidth + GAP)));
     const colWidth = Math.floor((width - GAP * (cols - 1)) / cols);
     const colHeights = new Array<number>(cols).fill(PADDING);
@@ -185,18 +201,22 @@ export function VirtualGrid(props: VirtualGridProps) {
   });
 
   const handleScroll = () => {
-    if (!containerRef || rafId !== null) return;
+    const scroller = props.scrollParent ?? containerRef;
+    if (!scroller || !containerRef || rafId !== null) return;
     rafId = requestAnimationFrame(() => {
       rafId = null;
-      if (!containerRef) return;
-      const st = containerRef.scrollTop;
+      const activeScroller = props.scrollParent ?? containerRef;
+      if (!activeScroller || !containerRef) return;
+      const rawSt = activeScroller.scrollTop;
+      const offsetTop = props.scrollParent ? containerRef.offsetTop : 0;
+      const st = Math.max(0, rawSt - offsetTop);
       const bucket = Math.floor(st / SCROLL_BUCKET_PX) * SCROLL_BUCKET_PX;
       if (bucket !== scrollBucket()) {
         setScrollBucket(bucket);
       }
 
       const total = layout().totalHeight;
-      const vh = containerRef.clientHeight;
+      const vh = activeScroller.clientHeight;
       if (
         total > 0 &&
         st + vh >= total * 0.75 &&
@@ -211,11 +231,25 @@ export function VirtualGrid(props: VirtualGridProps) {
   return (
     <div
       ref={containerRef}
-      onScroll={handleScroll}
-      class="relative flex-1 overflow-y-auto overflow-x-hidden bg-neutral-950 select-none"
-      style={{ "contain": "strict" }}
+      onScroll={props.scrollParent ? undefined : handleScroll}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          props.onBackdropClick?.();
+        }
+      }}
+      class={
+        props.scrollParent
+          ? "relative w-full select-none"
+          : "relative flex-1 overflow-y-auto overflow-x-hidden bg-neutral-950 select-none"
+      }
+      style={props.scrollParent ? undefined : { contain: "strict" }}
     >
       <div
+        onClick={(e) => {
+          if (e.target === e.currentTarget) {
+            props.onBackdropClick?.();
+          }
+        }}
         class="relative w-full"
         style={{ height: `${layout().totalHeight}px` }}
       >
@@ -242,7 +276,7 @@ export function VirtualGrid(props: VirtualGridProps) {
 interface GridCardProps {
   slot: CardSlot;
   onSelect: (artwork: Artwork) => void;
-  onToggleBookmark: (artwork: Artwork) => void;
+  onToggleBookmark?: (artwork: Artwork) => void;
 }
 
 function GridCard(props: GridCardProps) {
@@ -417,22 +451,24 @@ function GridCard(props: GridCardProps) {
               {artwork().user_name}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              props.onToggleBookmark(artwork());
-            }}
-            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs leading-none transition-colors"
-            classList={{
-              "bg-rose-500 text-white": artwork().is_bookmarked,
-              "bg-black/60 text-neutral-200 hover:bg-rose-500/80":
-                !artwork().is_bookmarked,
-            }}
-            title={artwork().is_bookmarked ? "Remove bookmark" : "Bookmark"}
-          >
-            ♥
-          </button>
+          <Show when={props.onToggleBookmark}>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                props.onToggleBookmark?.(artwork());
+              }}
+              class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs leading-none transition-colors"
+              classList={{
+                "bg-rose-500 text-white": artwork().is_bookmarked,
+                "bg-black/60 text-neutral-200 hover:bg-rose-500/80":
+                  !artwork().is_bookmarked,
+              }}
+              title={artwork().is_bookmarked ? "Remove bookmark" : "Bookmark"}
+            >
+              ♥
+            </button>
+          </Show>
         </div>
       </div>
     </div>

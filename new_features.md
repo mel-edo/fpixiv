@@ -37,7 +37,7 @@
 
 ### UX
 - [x] **Up Next strip** showing the next 3–4 queued thumbnails.
-- [ ] **Related panel as a second masonry**, reusing `VirtualGrid` and progressive images.
+- [x] **Related panel as a second masonry**, reusing `VirtualGrid` and progressive images.
 - [ ] **Live tag match count** while typing a boolean query, debounced.
 - [ ] **Download original.**
   - Serve from cache when the original is already there, otherwise fetch it.
