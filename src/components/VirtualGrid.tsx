@@ -675,16 +675,29 @@ function GridCard(props: GridCardProps) {
                 heartPopTimer = setTimeout(() => setHeartPopping(false), 190);
                 props.onToggleBookmark?.(artwork());
               }}
-              class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs leading-none transition-colors"
+              class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition-colors"
               classList={{
                 "animate-heart-pop": heartPopping(),
-                "bg-rose-500 text-white": artwork().is_bookmarked,
-                "bg-black/60 text-neutral-200 hover:bg-rose-500/80":
+                "border-rose-400/60 bg-rose-500 text-white shadow-sm":
+                  artwork().is_bookmarked,
+                "border-white/15 bg-black/60 text-neutral-200 backdrop-blur-sm hover:border-rose-400/50 hover:bg-rose-500/80 hover:text-white":
                   !artwork().is_bookmarked,
               }}
               title={artwork().is_bookmarked ? "Remove bookmark" : "Bookmark"}
+              aria-label={artwork().is_bookmarked ? "Remove bookmark" : "Bookmark"}
             >
-              ♥
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                fill={artwork().is_bookmarked ? "currentColor" : "none"}
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                class="h-3.5 w-3.5 translate-y-[0.5px]"
+              >
+                <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+              </svg>
             </button>
           </Show>
         </div>
