@@ -17,7 +17,7 @@
 - [x] **Fix hover preload priority.** It is P3 and FIFO, behind feed thumbnails that are never cancelled.
   - Give hover its own higher priority.
   - Add a cancel command and call it on mouse leave.
-- [ ] **Acquire the permit before popping the heap**, so a newer P0 can't wait behind an already-popped P3 task.
+- [x] **Acquire the permit before popping the heap**, so a newer P0 can't wait behind an already-popped P3 task.
 - [ ] **Fix `ProgressiveImage` cleanup.** Use `onCleanup`; Solid ignores a function returned from `createEffect`.
 - [ ] **Stop grid cards remounting** on append, resize or bookmark. Confirm it happens, then keep a stable object per artwork ID with position held in signals.
 

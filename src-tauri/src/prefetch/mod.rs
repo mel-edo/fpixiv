@@ -111,10 +111,47 @@ impl PrefetchManager {
     }
 
     /// Spawns the background dispatcher loop that drains the priority queue.
+    /// Acquires the semaphore permit *before* popping the heap so a newer P0 task
+    /// never waits behind an already-popped lower-priority task.
     pub fn spawn_worker(self: &Arc<Self>, shutdown: CancellationToken) {
         let mgr = Arc::clone(self);
         tauri::async_runtime::spawn(async move {
             loop {
+                // Ensure there is at least one non-cancelled task before acquiring a permit.
+                let has_work = {
+                    let mut heap = mgr.queue.lock().expect("prefetch heap poisoned");
+                    while let Some(top) = heap.peek() {
+                        if top.cancel.is_cancelled() {
+                            heap.pop();
+                        } else {
+                            break;
+                        }
+                    }
+                    !heap.is_empty()
+                };
+
+                if !has_work {
+                    tokio::select! {
+                        _ = shutdown.cancelled() => break,
+                        _ = mgr.notify.notified() => continue,
+                    }
+                }
+
+                let sem = mgr
+                    .semaphore
+                    .read()
+                    .expect("semaphore rwlock poisoned")
+                    .clone();
+
+                let permit = tokio::select! {
+                    _ = shutdown.cancelled() => break,
+                    res = sem.acquire_owned() => match res {
+                        Ok(p) => p,
+                        Err(_) => continue,
+                    }
+                };
+
+                // Pop the highest-priority non-cancelled task *after* acquiring the permit.
                 let maybe_task = {
                     let mut heap = mgr.queue.lock().expect("prefetch heap poisoned");
                     let mut popped = None;
@@ -128,25 +165,8 @@ impl PrefetchManager {
                 };
 
                 let Some(task) = maybe_task else {
-                    tokio::select! {
-                        _ = shutdown.cancelled() => break,
-                        _ = mgr.notify.notified() => continue,
-                    }
-                };
-
-                let sem = mgr
-                    .semaphore
-                    .read()
-                    .expect("semaphore rwlock poisoned")
-                    .clone();
-
-                let permit = tokio::select! {
-                    _ = shutdown.cancelled() => break,
-                    _ = task.cancel.cancelled() => continue,
-                    res = sem.acquire_owned() => match res {
-                        Ok(p) => p,
-                        Err(_) => continue,
-                    }
+                    drop(permit);
+                    continue;
                 };
 
                 let mgr_clone = Arc::clone(&mgr);
