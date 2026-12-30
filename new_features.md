@@ -33,7 +33,7 @@
 - [x] **Predictive hover and focus prefetch** (after the fixes in section 1). Hover intent is already 90 ms. Start `large`, plus the next 1–2 pages for multi-page works, and cancel on leave or blur.
 - [x] **Viewport-aware demotion.** Cancel P0/P1 work for pages that leave the current ±2 window.
 - [x] **L1 warm-up on tab switch.** Promote the top visible thumbnails from L2, falling back to the network.
-- [ ] **Weighted disk eviction.** Protect `medium` and `large` longer by weighting eviction by size tier.
+- [x] **Weighted disk eviction.** Protect `medium` and `large` longer by weighting eviction by size tier.
 
 ### UX
 - [ ] **Up Next strip** showing the next 3–4 queued thumbnails.

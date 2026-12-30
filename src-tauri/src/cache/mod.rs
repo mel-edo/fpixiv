@@ -201,4 +201,25 @@ mod tests {
         cache.l2.put("k3", 3, &sample_image(b"0123456789abcde")).await.unwrap();
         assert_eq!(cache.l2.total_bytes().unwrap(), 25);
     }
+
+    #[tokio::test]
+    async fn l2_weighted_eviction_protects_medium_over_original() {
+        let dir = TempDir::new().unwrap();
+        let cache = TwoTierCache::new(dir.path(), 1024, 25).unwrap();
+
+        let med = CacheKey::new(10, 0, SizeTier::Medium).as_storage_key();
+        let orig = CacheKey::new(10, 0, SizeTier::Original).as_storage_key();
+        let large = CacheKey::new(11, 0, SizeTier::Large).as_storage_key();
+
+        // Insert medium first, then original slightly later; total 20 <= 25
+        cache.l2.put(&med, 10, &sample_image(b"0123456789")).await.unwrap();
+        cache.l2.put(&orig, 10, &sample_image(b"abcdefghij")).await.unwrap();
+
+        // Insert large (10 bytes) -> 30 > 25 -> weighted eviction must drop original, keeping medium!
+        cache.l2.put(&large, 11, &sample_image(b"klmnopqrst")).await.unwrap();
+
+        assert!(cache.l2.get(&med).await.unwrap().is_some(), "medium must be protected");
+        assert!(cache.l2.get(&orig).await.unwrap().is_none(), "original should be evicted first");
+        assert!(cache.l2.get(&large).await.unwrap().is_some(), "large must remain");
+    }
 }

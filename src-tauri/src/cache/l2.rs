@@ -218,7 +218,15 @@ impl L2Cache {
             let mut freed = 0u64;
             {
                 let mut stmt = db.prepare(
-                    "SELECT key, file_path, size_bytes FROM cache_entries ORDER BY last_accessed_at ASC",
+                    "SELECT key, file_path, size_bytes FROM cache_entries
+                     ORDER BY (
+                         last_accessed_at + CASE
+                             WHEN key LIKE '%_medium' AND key NOT LIKE '%_square_medium' THEN 43200000000000
+                             WHEN key LIKE '%_large' THEN 21600000000000
+                             WHEN key LIKE '%_square_medium' THEN 3600000000000
+                             ELSE 0
+                         END
+                     ) ASC",
                 )?;
                 let rows = stmt.query_map([], |r| {
                     Ok((
