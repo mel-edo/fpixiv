@@ -151,6 +151,7 @@ pub fn run() {
             commands::run_cache_eviction,
             commands::get_l2_max_bytes,
             commands::set_l2_max_bytes,
+            commands::download_original_pages,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

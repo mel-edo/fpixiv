@@ -39,7 +39,7 @@
 - [x] **Up Next strip** showing the next 3–4 queued thumbnails.
 - [x] **Related panel as a second masonry**, reusing `VirtualGrid` and progressive images.
 - [x] **Live tag match count** while typing a boolean query, debounced.
-- [ ] **Download original.**
+- [x] **Download original.**
   - Serve from cache when the original is already there, otherwise fetch it.
   - Save under `Downloads/fpixiv/`, with one subfolder per artist: `{artist}_{artist_id}/`. If the artist has been renamed, reuse the folder with the matching ID.
   - Name files `{illust_id}_p{page}.{ext}`, and sanitize folder and file names.

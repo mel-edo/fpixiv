@@ -57,6 +57,7 @@ export function Viewer(props: ViewerProps) {
   const [panY, setPanY] = createSignal(0);
   const [dragging, setDragging] = createSignal(false);
   const [queueOpen, setQueueOpen] = createSignal(false);
+  const [downloadStatus, setDownloadStatus] = createSignal<string | null>(null);
 
   let dragStartX = 0;
   let dragStartY = 0;
@@ -333,6 +334,44 @@ export function Viewer(props: ViewerProps) {
     props.onTagSearch();
   };
 
+  const handleDownload = async (allPages: boolean) => {
+    const art = artwork();
+    const pages = allPages
+      ? art.pages.map((p, idx) => ({
+          page_index: idx,
+          original_url: p.original || p.large,
+        }))
+      : [
+          {
+            page_index: currentPage(),
+            original_url:
+              currentPageUrls()?.original || currentPageUrls()?.large || "",
+          },
+        ];
+    try {
+      setDownloadStatus("Saving...");
+      const res = await invoke<{
+        folder: string;
+        saved_count: number;
+        skipped_existing: number;
+      }>("download_original_pages", {
+        illustId: art.id,
+        userId: art.user_id,
+        userName: art.user_name,
+        pages,
+      });
+      setDownloadStatus(
+        res.saved_count > 0
+          ? `Saved ${res.saved_count}`
+          : `Exists (${res.skipped_existing})`,
+      );
+      setTimeout(() => setDownloadStatus(null), 2200);
+    } catch {
+      setDownloadStatus("Failed");
+      setTimeout(() => setDownloadStatus(null), 2200);
+    }
+  };
+
   return (
     <div class="fixed inset-0 z-40 flex flex-col bg-black/80 backdrop-blur-md text-neutral-100 animate-viewer-enter">
       {/* Top Toolbar (hidden in Zen Mode) */}
@@ -470,6 +509,26 @@ export function Viewer(props: ViewerProps) {
             >
               {viewerQuality() === "original" ? "Original" : "Large (O)"}
             </button>
+
+            <button
+              type="button"
+              onClick={() => void handleDownload(false)}
+              class="rounded-lg border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800"
+              title="Download original (current page)"
+            >
+              {downloadStatus() ?? "Save"}
+            </button>
+
+            <Show when={artwork().page_count > 1}>
+              <button
+                type="button"
+                onClick={() => void handleDownload(true)}
+                class="rounded-lg border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800"
+                title="Download all pages (original)"
+              >
+                Save All
+              </button>
+            </Show>
 
             <button
               type="button"
