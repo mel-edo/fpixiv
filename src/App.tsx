@@ -1,10 +1,11 @@
 import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { AuthModal } from "./components/AuthModal";
 import { Dropdown } from "./components/Dropdown";
+import { FeedLoader } from "./components/FpxLoader";
 import { SettingsModal } from "./components/SettingsModal";
 import { StartupSplash } from "./components/StartupSplash";
 import { TagBuilder } from "./components/TagBuilder";
-import iconUrl from "../assets/icon.svg";
+import wordmarkUrl from "../assets/wordmark-dark.svg";
 import { Viewer } from "./components/Viewer";
 import { VirtualGrid } from "./components/VirtualGrid";
 import { authStatus, refreshAuthStatus } from "./stores/auth";
@@ -59,6 +60,11 @@ export function App() {
       } else if (e.key === "0") {
         e.preventDefault();
         applyUiZoom(100);
+      } else if (e.key.toLowerCase() === "r" && !e.shiftKey) {
+        e.preventDefault();
+        if (feedMode() !== "history" && !feedLoading()) {
+          void loadFeed(feedMode(), true);
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -100,11 +106,8 @@ export function App() {
       <header class="shrink-0 border-b border-neutral-800/80 bg-neutral-950/95 px-4 py-3 space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex flex-wrap items-center gap-3">
-            <div class="flex items-center justify-center gap-2 px-1 select-none">
-              <img src={iconUrl} alt="fpixiv" class="h-6 w-6 rounded-md" />
-              <h1 class="text-base font-bold tracking-tight text-white">
-                fpixiv
-              </h1>
+            <div class="flex items-center justify-center px-1 select-none">
+              <img src={wordmarkUrl} alt="fpixiv" class="h-7 w-auto" />
             </div>
 
             <nav class="flex items-center gap-1 rounded-lg bg-neutral-900 p-1 border border-neutral-800">
@@ -134,6 +137,34 @@ export function App() {
                 )}
               </For>
             </nav>
+
+            <Show when={feedMode() === "recommended"}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!feedLoading()) void loadFeed("recommended", true);
+                }}
+                disabled={feedLoading()}
+                title="Reload Home feed (Ctrl+R)"
+                aria-label="Reload Home feed"
+                class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-900 text-neutral-400 hover:bg-neutral-800 hover:text-white disabled:opacity-60 transition-colors"
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  class="h-3.5 w-3.5"
+                  classList={{ "animate-spin text-sky-400": feedLoading() }}
+                >
+                  <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                  <path d="M21 3v5h-5" />
+                </svg>
+              </button>
+            </Show>
 
             <Show when={feedMode() === "ranking"}>
               <Dropdown
@@ -240,11 +271,7 @@ export function App() {
       {/* Virtualized Feed Grid (kept mounted to preserve exact scroll position) */}
       <Show
         when={!feedLoading() || !initialImagesReady()}
-        fallback={
-          <div class="flex flex-1 items-center justify-center text-sm text-neutral-500">
-            Loading artworks...
-          </div>
-        }
+        fallback={<FeedLoader />}
       >
         <Show
           when={filteredArtworks().length > 0}

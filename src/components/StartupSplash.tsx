@@ -1,4 +1,5 @@
 import { Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { FpxBrandLoader } from "./FpxLoader";
 
 interface StartupSplashProps {
   ready: boolean;
@@ -81,43 +82,17 @@ export function StartupSplash(props: StartupSplashProps) {
 
           {/* Stage 2 -> 3: f(px) morphing into f(ast) pixiv + progress bar */}
           <div
-            class="flex flex-col items-center gap-4 transition-all duration-300 ease-out"
+            class="transition-all duration-300 ease-out"
             classList={{
               "opacity-0 translate-y-1 pointer-events-none":
                 stage() === "welcome",
               "opacity-100 translate-y-0": stage() !== "welcome",
             }}
           >
-            <div class="flex items-baseline text-3xl font-bold tracking-tight text-white select-none">
-              <span>f</span>
-              <span class="text-sky-400">(</span>
-              <span
-                class="inline-block overflow-hidden align-bottom transition-all duration-450 ease-out text-sky-400"
-                style={{
-                  "max-width": stage() === "expanded" ? "3.2rem" : "2.1rem",
-                }}
-              >
-                {stage() === "expanded" ? "ast" : "px"}
-              </span>
-              <span class="text-sky-400">)</span>
-              <span
-                class="inline-block overflow-hidden align-bottom transition-all duration-450 ease-out whitespace-nowrap"
-                style={{
-                  "max-width": stage() === "expanded" ? "6rem" : "0px",
-                  opacity: stage() === "expanded" ? "1" : "0",
-                  "margin-left": stage() === "expanded" ? "0.45rem" : "0px",
-                }}
-              >
-                pixiv
-              </span>
-            </div>
-
-            <div class="h-0.5 w-44 overflow-hidden rounded-full bg-neutral-800">
-              <div
-                class="h-full rounded-full bg-sky-400 transition-[width] duration-100 ease-linear"
-                style={{ width: `${barPercent()}%` }}
-              />
-            </div>
+            <FpxBrandLoader
+              expanded={stage() === "expanded"}
+              progressPercent={barPercent()}
+            />
           </div>
         </div>
       </div>

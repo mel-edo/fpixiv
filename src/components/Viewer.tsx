@@ -57,7 +57,19 @@ export function Viewer(props: ViewerProps) {
   const [panY, setPanY] = createSignal(0);
   const [dragging, setDragging] = createSignal(false);
   const [queueOpen, setQueueOpen] = createSignal(false);
-  const [downloadStatus, setDownloadStatus] = createSignal<string | null>(null);
+  const [savingMode, setSavingMode] = createSignal<"single" | "all" | null>(null);
+  const [downloadToast, setDownloadToast] = createSignal<{
+    title: string;
+    folder?: string;
+    isError?: boolean;
+  } | null>(null);
+  let toastTimer: number | undefined;
+
+  const showToast = (toast: { title: string; folder?: string; isError?: boolean }) => {
+    if (toastTimer !== undefined) clearTimeout(toastTimer);
+    setDownloadToast(toast);
+    toastTimer = window.setTimeout(() => setDownloadToast(null), 4000);
+  };
 
   let dragStartX = 0;
   let dragStartY = 0;
@@ -335,6 +347,7 @@ export function Viewer(props: ViewerProps) {
   };
 
   const handleDownload = async (allPages: boolean) => {
+    if (savingMode() !== null) return;
     const art = artwork();
     const pages = allPages
       ? art.pages.map((p, idx) => ({
@@ -349,7 +362,7 @@ export function Viewer(props: ViewerProps) {
           },
         ];
     try {
-      setDownloadStatus("Saving...");
+      setSavingMode(allPages ? "all" : "single");
       const res = await invoke<{
         folder: string;
         saved_count: number;
@@ -360,15 +373,17 @@ export function Viewer(props: ViewerProps) {
         userName: art.user_name,
         pages,
       });
-      setDownloadStatus(
+      const title =
         res.saved_count > 0
-          ? `Saved ${res.saved_count}`
-          : `Exists (${res.skipped_existing})`,
-      );
-      setTimeout(() => setDownloadStatus(null), 2200);
+          ? res.saved_count === 1
+            ? "Saved to"
+            : `Saved ${res.saved_count} pages to`
+          : `Already exists (${res.skipped_existing}) in`;
+      showToast({ title, folder: res.folder });
     } catch {
-      setDownloadStatus("Failed");
-      setTimeout(() => setDownloadStatus(null), 2200);
+      showToast({ title: "Failed to save artwork", isError: true });
+    } finally {
+      setSavingMode(null);
     }
   };
 
@@ -513,20 +528,22 @@ export function Viewer(props: ViewerProps) {
             <button
               type="button"
               onClick={() => void handleDownload(false)}
-              class="rounded-lg border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800"
+              disabled={savingMode() !== null}
+              class="rounded-lg border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800 disabled:opacity-60"
               title="Download original (current page)"
             >
-              {downloadStatus() ?? "Save"}
+              {savingMode() === "single" ? "Saving..." : "Save"}
             </button>
 
             <Show when={artwork().page_count > 1}>
               <button
                 type="button"
                 onClick={() => void handleDownload(true)}
-                class="rounded-lg border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800"
+                disabled={savingMode() !== null}
+                class="rounded-lg border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800 disabled:opacity-60"
                 title="Download all pages (original)"
               >
-                Save All
+                {savingMode() === "all" ? "Saving..." : "Save All"}
               </button>
             </Show>
 
@@ -928,6 +945,47 @@ export function Viewer(props: ViewerProps) {
             onSelectArtwork={(rel) => openArtwork(rel, 0, true)}
             onClose={() => setShowRelated(false)}
           />
+        </Show>
+
+        {/* Save Toast Notification */}
+        <Show when={downloadToast()}>
+          {(toast) => (
+            <div
+              class="fixed bottom-5 left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center gap-2.5 rounded-xl border px-3.5 py-2 text-xs shadow-2xl backdrop-blur-md"
+              classList={{
+                "border-emerald-500/40 bg-neutral-900/95 text-neutral-100":
+                  !toast().isError,
+                "border-red-500/40 bg-red-950/90 text-red-200":
+                  toast().isError,
+              }}
+            >
+              <span
+                class="font-medium shrink-0"
+                classList={{
+                  "text-emerald-400": !toast().isError,
+                  "text-red-300": toast().isError,
+                }}
+              >
+                {toast().title}
+              </span>
+              <Show when={toast().folder}>
+                <span
+                  class="truncate font-mono text-[11px] text-neutral-300 max-w-[420px]"
+                  title={toast().folder}
+                >
+                  {toast().folder}
+                </span>
+              </Show>
+              <button
+                type="button"
+                onClick={() => setDownloadToast(null)}
+                class="ml-1 text-neutral-500 hover:text-neutral-200"
+                aria-label="Dismiss notification"
+              >
+                ×
+              </button>
+            </div>
+          )}
         </Show>
       </div>
     </div>

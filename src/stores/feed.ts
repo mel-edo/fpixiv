@@ -254,6 +254,43 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
     }
   };
 
+  const predecodeTopCards = async (items: Artwork[], timeoutMs = 2500) => {
+    const batch = items.slice(0, 16);
+    if (batch.length === 0) return;
+    const preload = Promise.all(
+      batch.map(
+        (art) =>
+          new Promise<void>((resolve) => {
+            const p0 = art.pages[0];
+            if (!p0) return resolve();
+            const img = new Image();
+            img.src = buildPximgUrl(
+              art.id,
+              0,
+              "medium",
+              p0.medium || p0.square_medium,
+            );
+            const finish = () => {
+              decodedCardIds.add(art.id);
+              resolve();
+            };
+            img.onload = () => {
+              if (typeof img.decode === "function") {
+                img.decode().then(finish).catch(finish);
+              } else {
+                finish();
+              }
+            };
+            img.onerror = () => resolve();
+          }),
+      ),
+    );
+    await Promise.race([
+      preload,
+      new Promise<void>((r) => setTimeout(r, timeoutMs)),
+    ]);
+  };
+
   if (targetMode === "history") {
     const items = filterHistoryByRange(historyEntries(), historyRange());
     setRawArtworks(items);
@@ -295,39 +332,7 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
             if (fresh.items.length > 0) {
               // Pre-decode the first 16 fresh thumbnails before swapping the grid
               // so already-loaded cards never turn into blank boxes.
-              const batch = fresh.items.slice(0, 16);
-              const preload = Promise.all(
-                batch.map(
-                  (art) =>
-                    new Promise<void>((resolve) => {
-                      const p0 = art.pages[0];
-                      if (!p0) return resolve();
-                      const img = new Image();
-                      img.src = buildPximgUrl(
-                        art.id,
-                        0,
-                        "medium",
-                        p0.medium || p0.square_medium,
-                      );
-                      const finish = () => {
-                        decodedCardIds.add(art.id);
-                        resolve();
-                      };
-                      img.onload = () => {
-                        if (typeof img.decode === "function") {
-                          img.decode().then(finish).catch(finish);
-                        } else {
-                          finish();
-                        }
-                      };
-                      img.onerror = () => resolve();
-                    }),
-                ),
-              );
-              await Promise.race([
-                preload,
-                new Promise<void>((r) => setTimeout(r, 2500)),
-              ]);
+              await predecodeTopCards(fresh.items);
 
               const entry = {
                 items: fresh.items,
@@ -353,6 +358,9 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
   setFeedError(null);
   try {
     const page = await fetchPage(null);
+    if (forceRefresh && initialImagesReady()) {
+      await predecodeTopCards(page.items);
+    }
     setRawArtworks(page.items);
     setNextOffset(page.next_offset);
     const entry = { items: page.items, nextOffset: page.next_offset };
