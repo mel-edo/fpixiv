@@ -17,6 +17,7 @@ import {
   goBackArtwork,
   historyStack,
   openArtwork,
+  openSourceRect,
   popNextQueued,
   removeFromQueue,
   setCurrentPage,
@@ -87,7 +88,69 @@ export function Viewer(props: ViewerProps) {
   let stageRef: HTMLDivElement | undefined;
   let scrollRef: HTMLDivElement | undefined;
   let hScrollRef: HTMLDivElement | undefined;
+  let singleMediaRef: HTMLDivElement | undefined;
   let slideRefs: (HTMLDivElement | undefined)[] = [];
+  let flipRafId: number | null = null;
+  let flipCleanupTimer: number | undefined;
+  let lastAnimatedId: number | null = null;
+
+  const runOpenFlip = (el: HTMLElement | undefined) => {
+    const src = openSourceRect();
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!el || !src || reduced) return;
+    const target = el.getBoundingClientRect();
+    if (target.width <= 0 || target.height <= 0) return;
+
+    const dx = src.left + src.width / 2 - (target.left + target.width / 2);
+    const dy = src.top + src.height / 2 - (target.top + target.height / 2);
+    // Uniform scale keeps the image's aspect ratio intact even when grid card ratio was clamped.
+    const s = Math.max(
+      0.08,
+      Math.min(src.width / target.width, src.height / target.height),
+    );
+
+    if (flipRafId !== null) cancelAnimationFrame(flipRafId);
+    if (flipCleanupTimer !== undefined) clearTimeout(flipCleanupTimer);
+
+    el.style.transition = "none";
+    el.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${s})`;
+    el.style.opacity = "0.85";
+    void el.getBoundingClientRect();
+
+    flipRafId = requestAnimationFrame(() => {
+      flipRafId = null;
+      el.style.transition =
+        "transform 180ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms ease-out";
+      el.style.transform = "translate3d(0px, 0px, 0) scale(1)";
+      el.style.opacity = "1";
+      flipCleanupTimer = window.setTimeout(() => {
+        el.style.transition = "";
+        el.style.opacity = "";
+      }, 200);
+    });
+  };
+
+  onCleanup(() => {
+    if (flipRafId !== null) cancelAnimationFrame(flipRafId);
+    if (flipCleanupTimer !== undefined) clearTimeout(flipCleanupTimer);
+  });
+
+  // Trigger FLIP grow animation once when opening from a grid thumbnail.
+  createEffect(() => {
+    const art = artwork();
+    const page = currentPage();
+    const mode = viewMode();
+    const src = openSourceRect();
+    if (!src || lastAnimatedId === art.id) return;
+    lastAnimatedId = art.id;
+    requestAnimationFrame(() => {
+      const targetEl =
+        art.page_count > 1 && mode === "single"
+          ? slideRefs[page]
+          : singleMediaRef;
+      runOpenFlip(targetEl);
+    });
+  });
   let syncingFromScroll = false;
   let programmaticScrollUntil = 0;
   let hScrollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -397,7 +460,7 @@ export function Viewer(props: ViewerProps) {
   };
 
   return (
-    <div class="fixed inset-0 z-40 flex flex-col bg-black/80 backdrop-blur-md text-neutral-100 animate-viewer-enter">
+    <div class="fixed inset-0 z-40 flex flex-col bg-black/80 backdrop-blur-md text-neutral-100 animate-viewer-fade">
       {/* Top Toolbar (hidden in Zen Mode) */}
       <Show when={!zenMode()}>
         <header class="flex h-12 shrink-0 items-center justify-between border-b border-neutral-800/80 bg-neutral-950/90 px-4 backdrop-blur-md">
@@ -606,6 +669,9 @@ export function Viewer(props: ViewerProps) {
                   <Show when={currentPageUrls()}>
                     {(urls) => (
                       <div
+                        ref={(el) => {
+                          singleMediaRef = el;
+                        }}
                         class="flex items-center justify-center will-change-transform"
                         style={{
                           transform: `translate3d(${panX()}px, ${panY()}px, 0) scale(${scale()})`,

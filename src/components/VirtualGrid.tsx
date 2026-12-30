@@ -18,7 +18,7 @@ import { decodedCardIds } from "../utils/lruSet";
 
 interface VirtualGridProps {
   artworks: Artwork[];
-  onSelect: (artwork: Artwork) => void;
+  onSelect: (artwork: Artwork, sourceRect?: DOMRect) => void;
   onToggleBookmark?: (artwork: Artwork) => void;
   onLoadMore: () => void;
   loadingMore?: boolean;
@@ -437,7 +437,7 @@ export function VirtualGrid(props: VirtualGridProps) {
 
 interface GridCardProps {
   slot: CardSlot;
-  onSelect: (artwork: Artwork) => void;
+  onSelect: (artwork: Artwork, sourceRect?: DOMRect) => void;
   onToggleBookmark?: (artwork: Artwork) => void;
   isScrolling: () => boolean;
 }
@@ -550,7 +550,10 @@ function GridCard(props: GridCardProps) {
           enqueueArtwork(artwork());
           return;
         }
-        props.onSelect(artwork());
+        props.onSelect(
+          artwork(),
+          (e.currentTarget as HTMLElement).getBoundingClientRect(),
+        );
       }}
       onAuxClick={(e) => {
         if (e.button === 1) {

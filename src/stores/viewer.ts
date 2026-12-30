@@ -6,7 +6,15 @@ import { recordViewHistory } from "./history";
 export type ViewMode = "single" | "strip";
 export type ViewerQuality = "large" | "original";
 
+export interface SourceRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 const [activeArtwork, setActiveArtwork] = createSignal<Artwork | null>(null);
+const [openSourceRect, setOpenSourceRect] = createSignal<SourceRect | null>(null);
 const [currentPage, setCurrentPage] = createSignal(0);
 const [viewMode, setViewMode] = createSignal<ViewMode>("single");
 const [viewerQuality, setViewerQuality] = createSignal<ViewerQuality>("large");
@@ -53,7 +61,12 @@ export function clearViewerQueue() {
   setViewerQueue([]);
 }
 
-export function openArtwork(artwork: Artwork, page = 0, pushHistory = false) {
+export function openArtwork(
+  artwork: Artwork,
+  page = 0,
+  pushHistory = false,
+  sourceRect: SourceRect | null = null,
+) {
   recordViewHistory(artwork);
   const prev = activeArtwork();
   if (pushHistory && prev && prev.id !== artwork.id) {
@@ -61,6 +74,7 @@ export function openArtwork(artwork: Artwork, page = 0, pushHistory = false) {
   } else if (!pushHistory) {
     setHistoryStack([]);
   }
+  setOpenSourceRect(sourceRect);
   setActiveArtwork(artwork);
   setCurrentPage(page);
   setViewerQuality("large");
@@ -72,6 +86,7 @@ export function goBackArtwork(): boolean {
   if (stack.length === 0) return false;
   const prev = stack[stack.length - 1];
   setHistoryStack(stack.slice(0, -1));
+  setOpenSourceRect(null);
   setActiveArtwork(prev);
   setCurrentPage(0);
   setViewerQuality("large");
@@ -81,6 +96,7 @@ export function goBackArtwork(): boolean {
 
 export function closeViewer() {
   setActiveArtwork(null);
+  setOpenSourceRect(null);
   setHistoryStack([]);
   setZenMode(false);
   setShowComments(false);
@@ -89,6 +105,7 @@ export function closeViewer() {
 export {
   activeArtwork,
   setActiveArtwork,
+  openSourceRect,
   currentPage,
   setCurrentPage,
   viewMode,

@@ -317,7 +317,21 @@ export function App() {
           >
             <VirtualGrid
               artworks={filteredArtworks()}
-              onSelect={(art) => openArtwork(art, 0)}
+              onSelect={(art, rect) =>
+                openArtwork(
+                  art,
+                  0,
+                  false,
+                  rect
+                    ? {
+                        left: rect.left,
+                        top: rect.top,
+                        width: rect.width,
+                        height: rect.height,
+                      }
+                    : null,
+                )
+              }
               onToggleBookmark={(art) => void toggleBookmark(art)}
               onLoadMore={() => void loadMoreFeed()}
               loadingMore={feedLoadingMore()}
