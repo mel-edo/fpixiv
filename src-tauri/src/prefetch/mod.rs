@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, RwLock};
 use tokio::sync::{Notify, Semaphore};
@@ -73,7 +73,9 @@ pub struct PrefetchManager {
     queue: Arc<Mutex<BinaryHeap<PrefetchTask>>>,
     notify: Arc<Notify>,
     seq: AtomicU64,
+    active_post_id: Mutex<Option<u64>>,
     active_post_token: Mutex<Option<CancellationToken>>,
+    active_p01_tokens: Mutex<HashMap<u32, CancellationToken>>,
     active_hover_token: Mutex<Option<CancellationToken>>,
     on_progress: RwLock<Option<ProgressCallback>>,
 }
@@ -88,7 +90,9 @@ impl PrefetchManager {
             queue: Arc::new(Mutex::new(BinaryHeap::new())),
             notify: Arc::new(Notify::new()),
             seq: AtomicU64::new(0),
+            active_post_id: Mutex::new(None),
             active_post_token: Mutex::new(None),
+            active_p01_tokens: Mutex::new(HashMap::new()),
             active_hover_token: Mutex::new(None),
             on_progress: RwLock::new(None),
         });
@@ -199,8 +203,8 @@ impl PrefetchManager {
         });
     }
 
-    /// Cancels any previous post's `P0-P2` tasks and enqueues a new priority window
-    /// around `current_page`.
+    /// Cancels any previous post's tasks (or demotes/cancels `P0/P1` pages outside `current_page ± 2`
+    /// on the same post) and enqueues the new priority window around `current_page`.
     pub fn prefetch_post_window(
         &self,
         illust_id: u64,
@@ -208,15 +212,46 @@ impl PrefetchManager {
         current_page: u32,
         tier: SizeTier,
     ) {
-        let new_token = CancellationToken::new();
-        {
+        let same_post = {
+            let mut post_guard = self.active_post_id.lock().expect("active_post_id poisoned");
+            let same = *post_guard == Some(illust_id);
+            *post_guard = Some(illust_id);
+            same
+        };
+
+        let post_token = {
             let mut guard = self
                 .active_post_token
                 .lock()
                 .expect("active_post_token poisoned");
-            if let Some(prev) = guard.replace(new_token.clone()) {
-                prev.cancel();
+            if same_post {
+                guard.get_or_insert_with(CancellationToken::new).clone()
+            } else {
+                let new_token = CancellationToken::new();
+                if let Some(prev) = guard.replace(new_token.clone()) {
+                    prev.cancel();
+                }
+                new_token
             }
+        };
+
+        // Cancel P0/P1 tokens for pages that left the current_page ± 2 viewport window.
+        let mut p01_map = self
+            .active_p01_tokens
+            .lock()
+            .expect("active_p01_tokens poisoned");
+        if !same_post {
+            for (_, tok) in p01_map.drain() {
+                tok.cancel();
+            }
+        } else {
+            p01_map.retain(|&page_idx, tok| {
+                let in_window = page_idx.abs_diff(current_page) <= 2;
+                if !in_window {
+                    tok.cancel();
+                }
+                in_window
+            });
         }
 
         let plan = build_window_plan(pages.len(), current_page as usize);
@@ -237,13 +272,21 @@ impl PrefetchManager {
                     if url.is_empty() {
                         continue;
                     }
+                    let task_cancel = if matches!(priority, Priority::P0 | Priority::P1) {
+                        p01_map
+                            .entry(idx as u32)
+                            .or_insert_with(|| post_token.child_token())
+                            .clone()
+                    } else {
+                        post_token.clone()
+                    };
                     let seq = self.seq.fetch_add(1, AtomicOrdering::Relaxed);
                     heap.push(PrefetchTask {
                         priority,
                         seq,
                         key: CacheKey::new(illust_id, idx as u32, tier),
                         url: url.clone(),
-                        cancel: new_token.clone(),
+                        cancel: task_cancel,
                     });
                 }
             }
@@ -261,7 +304,7 @@ impl PrefetchManager {
                                 seq,
                                 key: CacheKey::new(illust_id, target_idx as u32, SizeTier::Original),
                                 url: page_urls.original.clone(),
-                                cancel: new_token.clone(),
+                                cancel: post_token.clone(),
                             });
                         }
                     }
@@ -280,6 +323,15 @@ impl PrefetchManager {
 
     /// Cancels all active post prefetch tasks (e.g. when closing the viewer).
     pub fn cancel_post_prefetch(&self) {
+        *self.active_post_id.lock().expect("active_post_id poisoned") = None;
+        for (_, tok) in self
+            .active_p01_tokens
+            .lock()
+            .expect("active_p01_tokens poisoned")
+            .drain()
+        {
+            tok.cancel();
+        }
         let mut guard = self
             .active_post_token
             .lock()
@@ -492,5 +544,44 @@ mod tests {
         assert_eq!(heap.pop().unwrap().priority, Priority::Hover);
         assert_eq!(heap.pop().unwrap().priority, Priority::P1);
         assert_eq!(heap.pop().unwrap().priority, Priority::P3);
+    }
+
+    #[test]
+    fn viewport_demotion_cancels_p01_outside_plus_minus_two() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let cache = crate::cache::TwoTierCache::new(dir.path(), 1024, 1024 * 1024).unwrap();
+        let client = crate::proxy::client::build_http_client().unwrap();
+        let proxy = Arc::new(crate::proxy::ImageProxy::new(client, cache));
+        let mgr = PrefetchManager::new(proxy, 4);
+
+        let pages: Vec<PageUrls> = (0..12)
+            .map(|i| PageUrls {
+                square_medium: format!("https://i.pximg.net/sq_{i}.jpg"),
+                medium: format!("https://i.pximg.net/med_{i}.jpg"),
+                large: format!("https://i.pximg.net/lg_{i}.jpg"),
+                original: format!("https://i.pximg.net/orig_{i}.jpg"),
+            })
+            .collect();
+
+        mgr.prefetch_post_window(100, &pages, 0, SizeTier::Large);
+        let tok0 = mgr
+            .active_p01_tokens
+            .lock()
+            .unwrap()
+            .get(&0)
+            .unwrap()
+            .clone();
+        let tok2 = mgr
+            .active_p01_tokens
+            .lock()
+            .unwrap()
+            .get(&2)
+            .unwrap()
+            .clone();
+
+        // Jump to page 4: page 0 is outside 4 ± 2 so it must be cancelled; page 2 is inside 4 ± 2.
+        mgr.prefetch_post_window(100, &pages, 4, SizeTier::Large);
+        assert!(tok0.is_cancelled(), "page 0 left ±2 window and must be cancelled");
+        assert!(!tok2.is_cancelled(), "page 2 is within ±2 window and must stay active");
     }
 }
