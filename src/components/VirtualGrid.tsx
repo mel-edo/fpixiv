@@ -3,6 +3,7 @@ import {
   For,
   Show,
   type Setter,
+  createEffect,
   createMemo,
   createSignal,
   onCleanup,
@@ -261,6 +262,24 @@ export function VirtualGrid(props: VirtualGridProps) {
     }
 
     return out;
+  });
+
+  // If filtered results fit inside the viewport with no scrollbar, trigger load-more automatically.
+  createEffect(() => {
+    const total = layout().totalHeight;
+    const vh = viewportHeight();
+    const count = props.artworks.length;
+    if (
+      count > 0 &&
+      total > 0 &&
+      vh > 0 &&
+      total <= vh * 1.15 &&
+      !props.loadingMore &&
+      loadMoreTriggeredForCount !== count
+    ) {
+      loadMoreTriggeredForCount = count;
+      props.onLoadMore();
+    }
   });
 
   const handleScroll = () => {

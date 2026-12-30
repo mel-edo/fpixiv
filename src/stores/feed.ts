@@ -249,15 +249,15 @@ createEffect(() => {
   autoPaginateCount = 0;
 });
 
-// If local filters (e.g. Hide AI) hide almost everything on the current page,
-// auto-fetch up to 4 more pages so filtered searches don't get stuck at 0 results.
+// If local filters (e.g. Hide AI / Safe Only) leave too few visible cards to scroll,
+// auto-fetch up to 4 more pages so filtered searches don't get stuck with no scrollbar.
 createEffect(() => {
   const count = filteredArtworks().length;
   const rawCount = rawArtworks().length;
   const offset = nextOffset();
   if (
     rawCount > 0 &&
-    count < 12 &&
+    count < 24 &&
     offset &&
     !feedLoading() &&
     !feedLoadingMore() &&
