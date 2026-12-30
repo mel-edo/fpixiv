@@ -161,11 +161,11 @@ export function App() {
     }
   });
 
-  const handleSearch = () => {
+  const handleSearch = (_query?: string, explicit = false) => {
     if (!queryText().trim()) {
       void loadFeed("recommended");
     } else {
-      void loadFeed("search");
+      void loadFeed("search", false, explicit);
     }
   };
 

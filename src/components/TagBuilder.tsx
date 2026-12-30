@@ -27,7 +27,7 @@ import {
 import { Dropdown } from "./Dropdown";
 
 interface TagBuilderProps {
-  onSearch: (query: string) => void;
+  onSearch: (query: string, explicit?: boolean) => void;
 }
 
 const SEARCH_HISTORY_KEY = "fpixiv_search_history";
@@ -251,7 +251,20 @@ export function TagBuilder(props: TagBuilderProps) {
     if (liveSearchTimer !== undefined) clearTimeout(liveSearchTimer);
     lastSubmittedQuery = trimmed;
     recordSearchHistory(trimmed);
-    props.onSearch(trimmed);
+    props.onSearch(trimmed, false);
+  };
+
+  const flushPendingSearch = () => {
+    if (liveSearchTimer !== undefined) {
+      clearTimeout(liveSearchTimer);
+      liveSearchTimer = undefined;
+    }
+    const trimmed = queryText().trim();
+    if (trimmed && trimmed !== lastSubmittedQuery) {
+      lastSubmittedQuery = trimmed;
+      recordSearchHistory(trimmed);
+      props.onSearch(trimmed, false);
+    }
   };
 
   const allDropdownTags = () => [...suggestions(), ...relatedTags()];
@@ -264,6 +277,7 @@ export function TagBuilder(props: TagBuilderProps) {
       } else {
         setFocused(false);
         inputRef?.blur();
+        flushPendingSearch();
       }
       return;
     }
@@ -307,7 +321,7 @@ export function TagBuilder(props: TagBuilderProps) {
 
     lastSubmittedQuery = finalQuery.trim();
     recordSearchHistory(finalQuery);
-    props.onSearch(finalQuery);
+    props.onSearch(finalQuery, true);
   };
 
   return (
@@ -344,15 +358,13 @@ export function TagBuilder(props: TagBuilderProps) {
                 }
                 return;
               }
-              if (
-                feedMode() === "search" &&
-                trimmed !== lastSubmittedQuery &&
-                !/(\s+(and|or|not)|-|\()$/i.test(trimmed)
-              ) {
+              if (trimmed && trimmed !== lastSubmittedQuery) {
                 liveSearchTimer = setTimeout(() => {
+                  liveSearchTimer = undefined;
                   lastSubmittedQuery = trimmed;
-                  props.onSearch(trimmed);
-                }, 420);
+                  recordSearchHistory(trimmed);
+                  props.onSearch(trimmed, false);
+                }, 650);
               }
             }}
             onKeyDown={handleInputKeyDown}
@@ -361,6 +373,7 @@ export function TagBuilder(props: TagBuilderProps) {
               setTimeout(() => {
                 setDropdownOpen(false);
                 setFocused(false);
+                flushPendingSearch();
               }, 150)
             }
             placeholder="Search tags (English or Japanese)..."

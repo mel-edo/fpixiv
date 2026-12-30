@@ -301,7 +301,11 @@ async function fetchPage(offset: string | null): Promise<PaginatedArtworks> {
   });
 }
 
-export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
+export async function loadFeed(
+  mode?: FeedMode,
+  forceRefresh = false,
+  explicitSubmit = false,
+) {
   const reqId = ++activeFeedReqId;
   const targetMode = mode ?? feedMode();
   if (mode) {
@@ -510,11 +514,19 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
   } catch (err) {
     if (reqId !== activeFeedReqId) return;
     const msg = String(err);
-    if (msg.toLowerCase().includes("query syntax error")) {
-      setQueryError(msg);
-      setTimeout(() => {
-        if (queryError() === msg) setQueryError(null);
-      }, 3500);
+    const lower = msg.toLowerCase();
+    const isSyntaxErr =
+      targetMode === "search" &&
+      (lower.includes("query") ||
+        lower.includes("syntax") ||
+        lower.includes("unexpected"));
+    if (isSyntaxErr) {
+      if (explicitSubmit) {
+        setQueryError(msg);
+        setTimeout(() => {
+          if (queryError() === msg) setQueryError(null);
+        }, 3500);
+      }
     } else {
       setFeedError(msg);
     }
