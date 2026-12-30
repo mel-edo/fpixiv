@@ -286,8 +286,15 @@ export function VirtualGrid(props: VirtualGridProps) {
       }
     }
 
+    const colBottoms = colHeights.map((y, col) => ({
+      x: PADDING + col * (colWidth + GAP),
+      y,
+      width: colWidth,
+      height: Math.round(colWidth * 1.25),
+    }));
+    const placeholderHeight = Math.round(colWidth * 1.25) + GAP;
     const totalHeight = Math.max(...colHeights, 0) + PADDING;
-    return { buckets, totalHeight };
+    return { buckets, totalHeight, colBottoms, placeholderHeight };
   });
 
   const visibleCards = createMemo(() => {
@@ -412,7 +419,12 @@ export function VirtualGrid(props: VirtualGridProps) {
           }
         }}
         class="relative w-full"
-        style={{ height: `${layout().totalHeight}px` }}
+        style={{
+          height: `${
+            layout().totalHeight +
+            (props.loadingMore ? layout().placeholderHeight : 0)
+          }px`,
+        }}
       >
         <For each={visibleCards()}>
           {(slot) => (
@@ -424,13 +436,23 @@ export function VirtualGrid(props: VirtualGridProps) {
             />
           )}
         </For>
-      </div>
 
-      <Show when={props.loadingMore}>
-        <div class="py-4 text-center text-xs text-neutral-500">
-          Loading more artworks...
-        </div>
-      </Show>
+        <Show when={props.loadingMore}>
+          <For each={layout().colBottoms}>
+            {(col) => (
+              <div
+                aria-hidden="true"
+                class="pointer-events-none absolute rounded-lg border border-neutral-800/60 bg-neutral-900/70"
+                style={{
+                  transform: `translate3d(${col.x}px, ${col.y}px, 0)`,
+                  width: `${col.width}px`,
+                  height: `${col.height}px`,
+                }}
+              />
+            )}
+          </For>
+        </Show>
+      </div>
     </div>
   );
 }
