@@ -217,17 +217,20 @@ export function TagBuilder(props: TagBuilderProps) {
     const formatted = tag.name.includes(" ") ? `"${tag.name}"` : tag.name;
     const replaced = raw.replace(
       /(^|[\s(])(-?)([^\s()"]+)$/,
-      (_full, lead: string, neg: string) => `${lead}${neg}${formatted}`,
+      (_full, lead: string, neg: string) => `${lead}${neg}${formatted} `,
     );
     skipNextAutocomplete = true;
     setQueryText(replaced);
     setDropdownOpen(false);
-    setFocused(false);
+    setFocused(true);
     setSuggestions([]);
     setRelatedTags([]);
-    inputRef?.blur();
-    recordSearchHistory(replaced);
-    props.onSearch(replaced);
+    setAcEmpty(false);
+    setActiveIdx(-1);
+    inputRef?.focus();
+    const trimmed = replaced.trim();
+    recordSearchHistory(trimmed);
+    props.onSearch(trimmed);
   };
 
   const allDropdownTags = () => [...suggestions(), ...relatedTags()];
@@ -580,60 +583,63 @@ export function TagBuilder(props: TagBuilderProps) {
               />
             </label>
 
-            <label class="inline-flex items-center gap-1.5 text-neutral-300">
-              Pages:
-              <select
+            <div class="inline-flex items-center gap-1.5 text-neutral-300">
+              <span>Pages:</span>
+              <Dropdown
                 value={localFilters().page_filter}
-                onChange={(e) =>
+                onChange={(val) =>
                   setLocalFilters((f) => ({
                     ...f,
-                    page_filter: e.currentTarget.value as PageFilter,
+                    page_filter: val as PageFilter,
                   }))
                 }
-                class="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-white"
-              >
-                <option value="all">All</option>
-                <option value="single_page">Single-page</option>
-                <option value="multi_page">Multi-page</option>
-              </select>
-            </label>
+                title="Page count filter"
+                options={[
+                  { value: "all", label: "All" },
+                  { value: "single_page", label: "Single-page" },
+                  { value: "multi_page", label: "Multi-page" },
+                ]}
+              />
+            </div>
 
-            <label class="inline-flex items-center gap-1.5 text-neutral-300">
-              Aspect:
-              <select
+            <div class="inline-flex items-center gap-1.5 text-neutral-300">
+              <span>Aspect:</span>
+              <Dropdown
                 value={localFilters().aspect_ratio}
-                onChange={(e) =>
+                onChange={(val) =>
                   setLocalFilters((f) => ({
                     ...f,
-                    aspect_ratio: e.currentTarget.value as AspectFilter,
+                    aspect_ratio: val as AspectFilter,
                   }))
                 }
-                class="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-white"
-              >
-                <option value="all">All</option>
-                <option value="portrait">Portrait</option>
-                <option value="landscape">Landscape</option>
-                <option value="square">Square</option>
-              </select>
-            </label>
+                title="Aspect ratio filter"
+                options={[
+                  { value: "all", label: "All" },
+                  { value: "portrait", label: "Portrait" },
+                  { value: "landscape", label: "Landscape" },
+                  { value: "square", label: "Square" },
+                ]}
+              />
+            </div>
 
-            <label class="inline-flex items-center gap-1.5 text-neutral-300">
-              Safety:
-              <select
+            <div class="inline-flex items-center gap-1.5 text-neutral-300">
+              <span>Safety:</span>
+              <Dropdown
                 value={localFilters().safety}
-                onChange={(e) =>
+                onChange={(val) =>
                   setLocalFilters((f) => ({
                     ...f,
-                    safety: e.currentTarget.value as SafetyFilter,
+                    safety: val as SafetyFilter,
                   }))
                 }
-                class="rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-white"
-              >
-                <option value="all">All</option>
-                <option value="safe_only">Safe Only</option>
-                <option value="r18_only">R-18 Only</option>
-              </select>
-            </label>
+                title="Safety filter"
+                options={[
+                  { value: "all", label: "All" },
+                  { value: "safe_only", label: "Safe Only" },
+                  { value: "r18_only", label: "R-18 Only" },
+                ]}
+              />
+            </div>
 
             <Show when={activeFilterCount() > 0}>
               <button
