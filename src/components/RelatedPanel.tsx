@@ -16,26 +16,36 @@ interface RelatedPanelProps {
 export function RelatedPanel(props: RelatedPanelProps) {
   const [items, setItems] = createSignal<Artwork[]>([]);
   const [nextOffset, setNextOffset] = createSignal<string | null>(null);
+  const [seedIllustId, setSeedIllustId] = createSignal(props.illustId);
+  const [exhausted, setExhausted] = createSignal(false);
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
 
   let activeReqId = 0;
+  const usedSeeds = new Set<number>();
 
-  const loadRelated = async (offset: string | null, append = false) => {
+  const loadRelated = async (
+    targetId: number,
+    offset: string | null,
+    append = false,
+  ) => {
     const reqId = ++activeReqId;
     setLoading(true);
     setError(null);
     try {
       const page = await invoke<PaginatedArtworks>("get_related_illusts", {
-        illustId: props.illustId,
+        illustId: targetId,
         offset,
       });
       if (reqId !== activeReqId) return;
       const clean = page.items.filter((a) => !isArtworkBlacklisted(a));
+      let addedCount = clean.length;
       setItems((prev) => {
         if (!append) return clean;
         const seen = new Set(prev.map((a) => a.id));
-        return [...prev, ...clean.filter((a) => !seen.has(a.id))];
+        const fresh = clean.filter((a) => !seen.has(a.id));
+        addedCount = fresh.length;
+        return [...prev, ...fresh];
       });
       setNextOffset(page.next_offset);
 
@@ -56,6 +66,18 @@ export function RelatedPanel(props: RelatedPanelProps) {
       if (topBatch.length > 0) {
         void invoke("prefetch_low_priority", { items: topBatch });
       }
+
+      // If a chained seed yielded zero new items and no next_offset, advance to the next seed.
+      if (append && addedCount === 0 && !page.next_offset) {
+        const nextSeed = items().find((a) => !usedSeeds.has(a.id));
+        if (nextSeed) {
+          usedSeeds.add(nextSeed.id);
+          setSeedIllustId(nextSeed.id);
+          void loadRelated(nextSeed.id, null, true);
+          return;
+        }
+        setExhausted(true);
+      }
     } catch (err) {
       if (reqId !== activeReqId) return;
       setError(String(err));
@@ -66,11 +88,32 @@ export function RelatedPanel(props: RelatedPanelProps) {
     }
   };
 
+  const loadMoreRelated = () => {
+    if (loading() || exhausted()) return;
+    const off = nextOffset();
+    if (off) {
+      void loadRelated(seedIllustId(), off, true);
+      return;
+    }
+    const nextSeed = items().find((a) => !usedSeeds.has(a.id));
+    if (nextSeed) {
+      usedSeeds.add(nextSeed.id);
+      setSeedIllustId(nextSeed.id);
+      void loadRelated(nextSeed.id, null, true);
+    } else {
+      setExhausted(true);
+    }
+  };
+
   createEffect(() => {
-    props.illustId;
+    const id = props.illustId;
+    usedSeeds.clear();
+    usedSeeds.add(id);
+    setSeedIllustId(id);
+    setExhausted(false);
     setItems([]);
     setNextOffset(null);
-    void loadRelated(null, false);
+    void loadRelated(id, null, false);
   });
 
   const handleEmptyClick = (e: MouseEvent) => {
@@ -129,7 +172,7 @@ export function RelatedPanel(props: RelatedPanelProps) {
             <span class="min-w-0 break-words">{error()}</span>
             <button
               type="button"
-              onClick={() => void loadRelated(null, false)}
+              onClick={() => void loadRelated(props.illustId, null, false)}
               class="shrink-0 rounded border border-red-400/40 px-2 py-0.5 text-[11px] hover:bg-red-500/20"
             >
               Retry
@@ -170,12 +213,7 @@ export function RelatedPanel(props: RelatedPanelProps) {
             <VirtualGrid
               artworks={items()}
               onSelect={props.onSelectArtwork}
-              onLoadMore={() => {
-                const off = nextOffset();
-                if (off && !loading()) {
-                  void loadRelated(off, true);
-                }
-              }}
+              onLoadMore={loadMoreRelated}
               loadingMore={loading()}
               targetCardWidth={props.inline ? 210 : 135}
               scrollParent={props.inline ? props.scrollParent : undefined}
@@ -184,16 +222,16 @@ export function RelatedPanel(props: RelatedPanelProps) {
           </div>
         </Show>
 
-        <Show when={!nextOffset() && !loading() && items().length > 0}>
+        <Show when={exhausted() && !loading() && items().length > 0}>
           <div class="py-4 text-center text-[11px] text-neutral-500">
             End of related artworks
           </div>
         </Show>
 
-        <Show when={nextOffset() && !loading()}>
+        <Show when={!exhausted() && !loading() && items().length > 0}>
           <button
             type="button"
-            onClick={() => void loadRelated(nextOffset(), true)}
+            onClick={loadMoreRelated}
             class="w-full rounded-lg border border-neutral-700 bg-neutral-800 py-1.5 text-neutral-200 hover:bg-neutral-700"
           >
             Load More Related
