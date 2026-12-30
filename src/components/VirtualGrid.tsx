@@ -44,7 +44,9 @@ interface CardSlot {
 
 const GAP = 12;
 const PADDING = 16;
-const OVERSCAN_PX = 800;
+const MOUNT_OVERSCAN_PX = 1600;
+const UNMOUNT_OVERSCAN_PX = 5000;
+const MAX_MOUNTS_PER_FRAME = 2;
 const SCROLL_BUCKET_PX = 120;
 const SPATIAL_BUCKET_HEIGHT = 250;
 
@@ -80,12 +82,15 @@ export function VirtualGrid(props: VirtualGridProps) {
   const [containerWidth, setContainerWidth] = createSignal(1200);
   const [viewportHeight, setViewportHeight] = createSignal(800);
   const [scrollBucket, setScrollBucket] = createSignal(0);
+  const [mountDrainTick, setMountDrainTick] = createSignal(0);
 
   let rafId: number | null = null;
+  let mountDrainRafId: number | null = null;
   let loadMoreTriggeredForCount = -1;
   let scrollingUntil = 0;
   const isScrolling = () => performance.now() < scrollingUntil;
   const slotMap = new Map<number, CardSlot>();
+  const mountedIds = new Set<number>();
 
   // Dev-only scroll frame-time logger (buffers during scroll, flushes when idle)
   let perfRafId: number | null = null;
@@ -195,6 +200,7 @@ export function VirtualGrid(props: VirtualGridProps) {
         sp.removeEventListener("scroll", handleScroll);
       }
       if (rafId !== null) cancelAnimationFrame(rafId);
+      if (mountDrainRafId !== null) cancelAnimationFrame(mountDrainRafId);
       if (perfRafId !== null) cancelAnimationFrame(perfRafId);
       if (perfFlushTimer !== undefined) clearTimeout(perfFlushTimer);
     });
@@ -276,6 +282,7 @@ export function VirtualGrid(props: VirtualGridProps) {
     for (const id of slotMap.keys()) {
       if (!activeIds.has(id)) {
         slotMap.delete(id);
+        mountedIds.delete(id);
       }
     }
 
@@ -284,24 +291,71 @@ export function VirtualGrid(props: VirtualGridProps) {
   });
 
   const visibleCards = createMemo(() => {
-    const top = Math.max(0, scrollBucket() - OVERSCAN_PX);
-    const bottom = scrollBucket() + viewportHeight() + OVERSCAN_PX;
-    const startB = Math.floor(top / SPATIAL_BUCKET_HEIGHT);
-    const endB = Math.floor(bottom / SPATIAL_BUCKET_HEIGHT);
+    void mountDrainTick();
+    const st = scrollBucket();
+    const vh = viewportHeight();
+    const mountTop = Math.max(0, st - MOUNT_OVERSCAN_PX);
+    const mountBottom = st + vh + MOUNT_OVERSCAN_PX;
+    const keepTop = Math.max(0, st - UNMOUNT_OVERSCAN_PX);
+    const keepBottom = st + vh + UNMOUNT_OVERSCAN_PX;
+
+    const keepStartB = Math.floor(keepTop / SPATIAL_BUCKET_HEIGHT);
+    const keepEndB = Math.floor(keepBottom / SPATIAL_BUCKET_HEIGHT);
+    const mountStartB = Math.floor(mountTop / SPATIAL_BUCKET_HEIGHT);
+    const mountEndB = Math.floor(mountBottom / SPATIAL_BUCKET_HEIGHT);
     const { buckets } = layout();
 
-    const seen = new Set<number>();
+    const keptIds = new Set<number>();
     const out: CardSlot[] = [];
-    for (let b = startB; b <= endB; b++) {
+    for (let b = keepStartB; b <= keepEndB; b++) {
       const list = buckets.get(b);
       if (!list) continue;
       for (const item of list) {
-        if (!seen.has(item.id)) {
-          seen.add(item.id);
+        if (mountedIds.has(item.id) && !keptIds.has(item.id)) {
+          keptIds.add(item.id);
           out.push(item);
         }
       }
     }
+
+    // Drop cards that scrolled beyond UNMOUNT_OVERSCAN_PX
+    for (const id of mountedIds) {
+      if (!keptIds.has(id)) {
+        mountedIds.delete(id);
+      }
+    }
+
+    const toMount: CardSlot[] = [];
+    const seenMount = new Set<number>();
+    for (let b = mountStartB; b <= mountEndB; b++) {
+      const list = buckets.get(b);
+      if (!list) continue;
+      for (const item of list) {
+        if (!mountedIds.has(item.id) && !seenMount.has(item.id)) {
+          seenMount.add(item.id);
+          toMount.push(item);
+        }
+      }
+    }
+
+    const isInitialMount = mountedIds.size === 0;
+    const batchCount = isInitialMount
+      ? toMount.length
+      : Math.min(MAX_MOUNTS_PER_FRAME, toMount.length);
+
+    for (let i = 0; i < batchCount; i++) {
+      const item = toMount[i];
+      mountedIds.add(item.id);
+      out.push(item);
+    }
+
+    if (toMount.length > batchCount && mountDrainRafId === null) {
+      mountDrainRafId = requestAnimationFrame(() => {
+        mountDrainRafId = null;
+        setMountDrainTick((t) => t + 1);
+      });
+    }
+
     return out;
   });
 
