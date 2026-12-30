@@ -393,8 +393,6 @@ export function TagBuilder(props: TagBuilderProps) {
     if (liveSearchTimer !== undefined) clearTimeout(liveSearchTimer);
     acRunId++;
     setDropdownOpen(false);
-    setFocused(false);
-    inputRef?.blur();
 
     let finalQuery = queryText();
     try {
@@ -410,7 +408,25 @@ export function TagBuilder(props: TagBuilderProps) {
       // ignore alias expansion errors
     }
 
-    lastSubmittedQuery = finalQuery.trim();
+    const trimmed = finalQuery.trim();
+    if (trimmed) {
+      try {
+        await invoke<string>("build_server_query", { queryText: finalQuery });
+      } catch (err) {
+        const msg = String(err);
+        setQueryError(msg);
+        setTimeout(() => {
+          if (queryError() === msg) setQueryError(null);
+        }, 3500);
+        setFocused(true);
+        inputRef?.focus();
+        return;
+      }
+    }
+
+    setFocused(false);
+    inputRef?.blur();
+    lastSubmittedQuery = trimmed;
     recordSearchHistory(finalQuery);
     props.onSearch(finalQuery, true);
   };
@@ -455,7 +471,7 @@ export function TagBuilder(props: TagBuilderProps) {
                   lastSubmittedQuery = trimmed;
                   recordSearchHistory(trimmed);
                   props.onSearch(trimmed, false);
-                }, 650);
+                }, 1100);
               }
             }}
             onKeyDown={handleInputKeyDown}
