@@ -174,7 +174,6 @@ export function Viewer(props: ViewerProps) {
     const isNewArtwork = art.id !== lastCenteredId;
     if (isNewArtwork) {
       lastCenteredId = art.id;
-      slideRefs = [];
       if (hScrollTimer !== undefined) {
         clearTimeout(hScrollTimer);
         hScrollTimer = undefined;
