@@ -111,6 +111,7 @@ export function closeViewer() {
     }
     setClosingViewer(false);
     setActiveArtwork(null);
+    setCurrentPage(0);
     setOpenSourceRect(null);
     setHistoryStack([]);
     setShowComments(false);
@@ -122,6 +123,7 @@ export function closeViewer() {
     closeViewerTimer = undefined;
     setClosingViewer(false);
     setActiveArtwork(null);
+    setCurrentPage(0);
     setOpenSourceRect(null);
     setHistoryStack([]);
     setShowComments(false);

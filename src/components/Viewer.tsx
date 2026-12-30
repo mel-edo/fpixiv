@@ -120,6 +120,7 @@ export function Viewer(props: ViewerProps) {
     if (flipRafId !== null) cancelAnimationFrame(flipRafId);
     if (flipCleanupTimer !== undefined) clearTimeout(flipCleanupTimer);
     if (heartPopTimer !== undefined) clearTimeout(heartPopTimer);
+    if (hScrollTimer !== undefined) clearTimeout(hScrollTimer);
   });
 
   // Trigger FLIP grow animation once when opening from a grid thumbnail.
@@ -173,6 +174,15 @@ export function Viewer(props: ViewerProps) {
     const isNewArtwork = art.id !== lastCenteredId;
     if (isNewArtwork) {
       lastCenteredId = art.id;
+      slideRefs = [];
+      if (hScrollTimer !== undefined) {
+        clearTimeout(hScrollTimer);
+        hScrollTimer = undefined;
+      }
+      if (hScrollRef) {
+        programmaticScrollUntil = performance.now() + 500;
+        hScrollRef.scrollLeft = 0;
+      }
     }
     if (hScrollRef && !syncingFromScroll && mode === "single" && art.page_count > 1) {
       const centerSlide = () => {
@@ -185,10 +195,10 @@ export function Viewer(props: ViewerProps) {
             targetSlide.offsetWidth / 2 -
             hScrollRef.clientWidth / 2,
         );
+        programmaticScrollUntil = performance.now() + 500;
         if (isNewArtwork) {
           hScrollRef.scrollLeft = targetLeft;
         } else {
-          programmaticScrollUntil = performance.now() + 500;
           hScrollRef.scrollTo({
             left: targetLeft,
             behavior: "smooth",
@@ -726,7 +736,7 @@ export function Viewer(props: ViewerProps) {
                           }}
                         >
                           <Show
-                            when={Math.abs(idx() - currentPage()) <= 2}
+                            when={Math.abs(idx() - currentPage()) <= 3}
                             fallback={
                               <div class="h-full w-full bg-neutral-900/70" />
                             }
