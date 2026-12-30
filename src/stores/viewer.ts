@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { batch, createSignal } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import type { Artwork } from "./types";
 import { recordViewHistory } from "./history";
@@ -78,24 +78,28 @@ export function openArtwork(
     clearTimeout(closeViewerTimer);
     closeViewerTimer = undefined;
   }
-  setClosingViewer(false);
-  setOpenSourceRect(sourceRect);
-  setActiveArtwork(artwork);
-  setCurrentPage(page);
-  setViewerQuality("large");
-  setShowComments(false);
+  batch(() => {
+    setClosingViewer(false);
+    setOpenSourceRect(sourceRect);
+    setCurrentPage(page);
+    setViewerQuality("large");
+    setShowComments(false);
+    setActiveArtwork(artwork);
+  });
 }
 
 export function goBackArtwork(): boolean {
   const stack = historyStack();
   if (stack.length === 0) return false;
   const prev = stack[stack.length - 1];
-  setHistoryStack(stack.slice(0, -1));
-  setOpenSourceRect(null);
-  setActiveArtwork(prev);
-  setCurrentPage(0);
-  setViewerQuality("large");
-  setShowComments(false);
+  batch(() => {
+    setHistoryStack(stack.slice(0, -1));
+    setOpenSourceRect(null);
+    setCurrentPage(0);
+    setViewerQuality("large");
+    setShowComments(false);
+    setActiveArtwork(prev);
+  });
   return true;
 }
 
@@ -104,29 +108,29 @@ export function closeViewer() {
   const reduced =
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const finishClose = () => {
+    batch(() => {
+      setClosingViewer(false);
+      setCurrentPage(0);
+      setActiveArtwork(null);
+      setOpenSourceRect(null);
+      setHistoryStack([]);
+      setShowComments(false);
+    });
+  };
   if (reduced || closingViewer()) {
     if (closeViewerTimer !== undefined) {
       clearTimeout(closeViewerTimer);
       closeViewerTimer = undefined;
     }
-    setClosingViewer(false);
-    setActiveArtwork(null);
-    setCurrentPage(0);
-    setOpenSourceRect(null);
-    setHistoryStack([]);
-    setShowComments(false);
+    finishClose();
     return;
   }
 
   setClosingViewer(true);
   closeViewerTimer = setTimeout(() => {
     closeViewerTimer = undefined;
-    setClosingViewer(false);
-    setActiveArtwork(null);
-    setCurrentPage(0);
-    setOpenSourceRect(null);
-    setHistoryStack([]);
-    setShowComments(false);
+    finishClose();
   }, 190);
 }
 
