@@ -454,8 +454,9 @@ export function Viewer(props: ViewerProps) {
 
   return (
     <div
-      class="fixed inset-0 z-40 flex flex-col bg-black/80 backdrop-blur-md text-neutral-100 animate-viewer-fade transition-opacity duration-150 ease-out motion-reduce:transition-none"
+      class="fixed inset-0 z-40 flex flex-col bg-black/80 backdrop-blur-md text-neutral-100 transition-opacity duration-150 ease-out motion-reduce:transition-none"
       classList={{
+        "animate-viewer-fade opacity-100": !closingViewer(),
         "opacity-0 pointer-events-none": closingViewer(),
       }}
     >
