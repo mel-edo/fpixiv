@@ -543,12 +543,12 @@ function GridCard(props: GridCardProps) {
       </div>
 
       {/* Hover overlay: smooth animated tags in bottom third + title, artist, and circular bookmark */}
-      <div class="absolute inset-x-0 bottom-0 flex max-h-[40%] flex-col justify-end gap-1.5 bg-gradient-to-t from-black/95 via-black/80 to-transparent p-2.5 pt-6 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+      <div class="absolute inset-x-0 bottom-0 flex max-h-[80%] flex-col justify-end gap-1.5 bg-gradient-to-t from-black/95 via-black/80 to-transparent p-2.5 pt-4 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
         <Show when={artwork().tags.length > 0}>
           <div
             class="flex flex-wrap gap-1 overflow-hidden transition-all duration-200 ease-out"
             classList={{
-              "max-h-14 opacity-100 translate-y-0": showTags(),
+              "max-h-12 opacity-100 translate-y-0": showTags(),
               "max-h-0 opacity-0 translate-y-1.5": !showTags(),
             }}
           >
