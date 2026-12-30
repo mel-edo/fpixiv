@@ -35,6 +35,7 @@ import {
   initialImagesReady,
   loadFeed,
   loadMoreFeed,
+  nextOffset,
   pendingHomeFeed,
   preloadProgress,
   rankingMode,
@@ -392,7 +393,10 @@ export function App() {
           when={
             !feedForceRefreshing() &&
             (!feedLoading() || (rawArtworks().length > 0 && filteredArtworks().length > 0) || !initialImagesReady()) &&
-            !(filteredArtworks().length === 0 && feedLoadingMore())
+            !(
+              filteredArtworks().length === 0 &&
+              (feedLoadingMore() || (rawArtworks().length > 0 && Boolean(nextOffset())))
+            )
           }
           fallback={<FeedLoader />}
         >
