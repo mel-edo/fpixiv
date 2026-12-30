@@ -17,7 +17,14 @@ import type {
   SearchSort,
   Tag,
 } from "../stores/types";
-import { loadFeed, feedMode, setSortMode, sortMode } from "../stores/feed";
+import {
+  feedMode,
+  filteredArtworks,
+  loadFeed,
+  rawArtworks,
+  setSortMode,
+  sortMode,
+} from "../stores/feed";
 import { Dropdown } from "./Dropdown";
 
 interface TagBuilderProps {
@@ -209,21 +216,28 @@ export function TagBuilder(props: TagBuilderProps) {
             class="w-full rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-2 pr-8 text-sm text-white placeholder-neutral-500 focus:border-sky-500 focus:outline-none font-mono"
           />
           <Show when={queryText().length > 0}>
-            <button
-              type="button"
-              onClick={() => {
-                setQueryText("");
-                setSuggestions([]);
-                setDropdownOpen(false);
-                if (feedMode() === "search") {
-                  void loadFeed("recommended");
-                }
-              }}
-              title="Clear search"
-              class="absolute right-2 top-1/2 -translate-y-1/2 rounded px-1.5 py-0.5 text-xs text-neutral-400 hover:text-white"
-            >
-              ✕
-            </button>
+            <div class="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+              <Show when={queryText().trim().length > 0 && !queryError() && rawArtworks().length > 0}>
+                <span class="rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] font-mono text-neutral-400">
+                  {filteredArtworks().length}
+                </span>
+              </Show>
+              <button
+                type="button"
+                onClick={() => {
+                  setQueryText("");
+                  setSuggestions([]);
+                  setDropdownOpen(false);
+                  if (feedMode() === "search") {
+                    void loadFeed("recommended");
+                  }
+                }}
+                title="Clear search"
+                class="rounded px-1.5 py-0.5 text-xs text-neutral-400 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
           </Show>
 
           <Show
