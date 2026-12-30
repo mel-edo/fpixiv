@@ -18,6 +18,7 @@ pub struct L2Cache {
     db: Arc<Mutex<Connection>>,
     blobs_dir: PathBuf,
     max_bytes: Arc<AtomicU64>,
+    total_size_bytes: Arc<AtomicU64>,
     dirty: Arc<AtomicBool>,
 }
 
@@ -46,10 +47,17 @@ impl L2Cache {
                  ON cache_entries(last_accessed_at ASC);",
         )?;
 
+        let initial_total: i64 = conn.query_row(
+            "SELECT COALESCE(SUM(size_bytes), 0) FROM cache_entries",
+            [],
+            |r| r.get(0),
+        )?;
+
         Ok(Self {
             db: Arc::new(Mutex::new(conn)),
             blobs_dir,
             max_bytes: Arc::new(AtomicU64::new(max_bytes)),
+            total_size_bytes: Arc::new(AtomicU64::new(initial_total.max(0) as u64)),
             dirty: Arc::new(AtomicBool::new(false)),
         })
     }
@@ -99,7 +107,17 @@ impl L2Cache {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 // Stale index entry whose blob was removed externally; clean it up.
                 let db = self.db.lock().expect("sqlite mutex poisoned");
+                let old_sz: Option<i64> = db
+                    .query_row(
+                        "SELECT size_bytes FROM cache_entries WHERE key = ?1",
+                        params![key],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
                 let _ = db.execute("DELETE FROM cache_entries WHERE key = ?1", params![key]);
+                if let Some(sz) = old_sz {
+                    self.sub_total_bytes(sz.max(0) as u64);
+                }
                 Ok(None)
             }
             Err(e) => Err(e.into()),
@@ -118,8 +136,15 @@ impl L2Cache {
         let size_bytes = image.bytes.len() as i64;
         let now = now_nanos();
 
-        {
+        let old_size: Option<i64> = {
             let db = self.db.lock().expect("sqlite mutex poisoned");
+            let prev: Option<i64> = db
+                .query_row(
+                    "SELECT size_bytes FROM cache_entries WHERE key = ?1",
+                    params![key],
+                    |r| r.get(0),
+                )
+                .optional()?;
             db.execute(
                 "INSERT INTO cache_entries (key, file_path, size_bytes, last_accessed_at, content_type, illust_id)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -138,11 +163,25 @@ impl L2Cache {
                     illust_id as i64,
                 ],
             )?;
-        }
+            prev
+        };
 
+        if let Some(prev) = old_size {
+            self.sub_total_bytes(prev.max(0) as u64);
+        }
+        self.total_size_bytes
+            .fetch_add(size_bytes.max(0) as u64, Ordering::Relaxed);
         self.dirty.store(true, Ordering::Relaxed);
         self.evict_if_needed().await?;
         Ok(())
+    }
+
+    fn sub_total_bytes(&self, amount: u64) {
+        let _ = self
+            .total_size_bytes
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {
+                Some(cur.saturating_sub(amount))
+            });
     }
 
     /// Returns `true` if `key` is indexed in SQLite without reading the blob from disk.
@@ -156,33 +195,27 @@ impl L2Cache {
         Ok(exists)
     }
 
-    /// Returns the total bytes currently tracked in `cache_entries`.
+    /// Returns the running total bytes tracked in `cache_entries` in O(1).
     pub fn total_bytes(&self) -> AppResult<u64> {
-        let db = self.db.lock().expect("sqlite mutex poisoned");
-        let total: i64 = db.query_row(
-            "SELECT COALESCE(SUM(size_bytes), 0) FROM cache_entries",
-            [],
-            |r| r.get(0),
-        )?;
-        Ok(total.max(0) as u64)
+        Ok(self.total_size_bytes.load(Ordering::Relaxed))
     }
 
     /// Evicts least-recently-used entries until total disk usage is `<= self.max_bytes`.
     pub async fn evict_if_needed(&self) -> AppResult<usize> {
-        let to_delete: Vec<(String, String)> = {
+        let limit = self.max_bytes.load(Ordering::Relaxed);
+        if self.total_size_bytes.load(Ordering::Relaxed) <= limit {
+            return Ok(0);
+        }
+
+        let (to_delete, evicted_bytes): (Vec<(String, String)>, u64) = {
             let mut db = self.db.lock().expect("sqlite mutex poisoned");
-            let total: i64 = db.query_row(
-                "SELECT COALESCE(SUM(size_bytes), 0) FROM cache_entries",
-                [],
-                |r| r.get(0),
-            )?;
-            let mut total_u64 = total.max(0) as u64;
-            let limit = self.max_bytes.load(Ordering::Relaxed);
+            let mut total_u64 = self.total_size_bytes.load(Ordering::Relaxed);
             if total_u64 <= limit {
                 return Ok(0);
             }
 
             let mut victims = Vec::new();
+            let mut freed = 0u64;
             {
                 let mut stmt = db.prepare(
                     "SELECT key, file_path, size_bytes FROM cache_entries ORDER BY last_accessed_at ASC",
@@ -200,8 +233,10 @@ impl L2Cache {
                         break;
                     }
                     let (k, path, sz) = row?;
+                    let sz_u64 = sz.max(0) as u64;
                     victims.push((k, path));
-                    total_u64 = total_u64.saturating_sub(sz.max(0) as u64);
+                    total_u64 = total_u64.saturating_sub(sz_u64);
+                    freed = freed.saturating_add(sz_u64);
                 }
             }
 
@@ -215,8 +250,12 @@ impl L2Cache {
                 }
                 tx.commit()?;
             }
-            victims
+            (victims, freed)
         };
+
+        if evicted_bytes > 0 {
+            self.sub_total_bytes(evicted_bytes);
+        }
 
         let count = to_delete.len();
         for (_, rel_path) in to_delete {

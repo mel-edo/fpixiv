@@ -182,4 +182,23 @@ mod tests {
         tokio::task::yield_now().await;
         assert!(cache.l1.weighted_size() <= 20);
     }
+
+    #[tokio::test]
+    async fn l2_running_total_bytes_tracks_insert_replace_and_evict() {
+        let dir = TempDir::new().unwrap();
+        let cache = TwoTierCache::new(dir.path(), 1024, 25).unwrap();
+        assert_eq!(cache.l2.total_bytes().unwrap(), 0);
+
+        cache.l2.put("k1", 1, &sample_image(b"1234567890")).await.unwrap();
+        assert_eq!(cache.l2.total_bytes().unwrap(), 10);
+
+        // Replace k1 with smaller payload (4 bytes)
+        cache.l2.put("k1", 1, &sample_image(b"abcd")).await.unwrap();
+        assert_eq!(cache.l2.total_bytes().unwrap(), 4);
+
+        // Insert k2 (10 bytes) + k3 (15 bytes) -> 29 > 25 -> evicts k1 (4) -> 25
+        cache.l2.put("k2", 2, &sample_image(b"0123456789")).await.unwrap();
+        cache.l2.put("k3", 3, &sample_image(b"0123456789abcde")).await.unwrap();
+        assert_eq!(cache.l2.total_bytes().unwrap(), 25);
+    }
 }
