@@ -83,6 +83,8 @@ export function VirtualGrid(props: VirtualGridProps) {
 
   let rafId: number | null = null;
   let loadMoreTriggeredForCount = -1;
+  let scrollingUntil = 0;
+  const isScrolling = () => performance.now() < scrollingUntil;
   const slotMap = new Map<number, CardSlot>();
 
   // Dev-only scroll frame-time logger (buffers during scroll, flushes when idle)
@@ -304,6 +306,7 @@ export function VirtualGrid(props: VirtualGridProps) {
   });
 
   const handleScroll = () => {
+    scrollingUntil = performance.now() + 150;
     noteScrollActivity();
     const scroller = props.scrollParent ?? containerRef;
     if (!scroller || !containerRef || rafId !== null) return;
@@ -363,6 +366,7 @@ export function VirtualGrid(props: VirtualGridProps) {
               slot={slot}
               onSelect={props.onSelect}
               onToggleBookmark={props.onToggleBookmark}
+              isScrolling={isScrolling}
             />
           )}
         </For>
@@ -381,6 +385,7 @@ interface GridCardProps {
   slot: CardSlot;
   onSelect: (artwork: Artwork) => void;
   onToggleBookmark?: (artwork: Artwork) => void;
+  isScrolling: () => boolean;
 }
 
 function GridCard(props: GridCardProps) {
@@ -409,6 +414,7 @@ function GridCard(props: GridCardProps) {
   };
 
   const handleMouseEnter = () => {
+    if (props.isScrolling()) return;
     const art = artwork();
     const hoverItems = art.pages
       .slice(0, art.page_count > 1 ? 3 : 1)
@@ -426,6 +432,7 @@ function GridCard(props: GridCardProps) {
       );
     if (hoverItems.length > 0) {
       hoverTimer = setTimeout(() => {
+        if (props.isScrolling()) return;
         prefetchStarted = true;
         if (import.meta.env.DEV) devCounters.ipc += 1;
         void invoke("prefetch_hover", { items: hoverItems });
@@ -433,6 +440,7 @@ function GridCard(props: GridCardProps) {
     }
 
     tagTimer = setTimeout(() => {
+      if (props.isScrolling()) return;
       setShowTags(true);
     }, 280);
   };
