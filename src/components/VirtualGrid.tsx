@@ -44,9 +44,9 @@ interface CardSlot {
 
 const GAP = 12;
 const PADDING = 16;
-const OVERSCAN_PX = 1400;
-const SCROLL_BUCKET_PX = 240;
-const SPATIAL_BUCKET_HEIGHT = 500;
+const OVERSCAN_PX = 800;
+const SCROLL_BUCKET_PX = 120;
+const SPATIAL_BUCKET_HEIGHT = 250;
 
 interface FrameCounters {
   mounted: number;
