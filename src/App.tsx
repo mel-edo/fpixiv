@@ -17,6 +17,7 @@ import {
   feedLoading,
   feedLoadingMore,
   feedMode,
+  feedSwapping,
   filteredArtworks,
   initialImagesReady,
   loadFeed,
@@ -318,9 +319,11 @@ export function App() {
             <div
               class="flex flex-1 flex-col min-h-0 transition-opacity duration-150 ease-out motion-reduce:transition-none"
               classList={{
+                "opacity-0 pointer-events-none": feedSwapping(),
                 "opacity-50 pointer-events-none":
-                  feedLoading() && rawArtworks().length > 0,
-                "opacity-100": !feedLoading() || rawArtworks().length === 0,
+                  !feedSwapping() && feedLoading() && rawArtworks().length > 0,
+                "opacity-100":
+                  !feedSwapping() && (!feedLoading() || rawArtworks().length === 0),
               }}
             >
               <VirtualGrid

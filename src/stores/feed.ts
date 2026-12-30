@@ -115,6 +115,7 @@ const [feedLoading, setFeedLoading] = createSignal(false);
 const [initialImagesReady, setInitialImagesReady] = createSignal(false);
 const [preloadProgress, setPreloadProgress] = createSignal(0);
 const [feedLoadingMore, setFeedLoadingMore] = createSignal(false);
+const [feedSwapping, setFeedSwapping] = createSignal(false);
 const [feedError, setFeedError] = createSignal<string | null>(null);
 const [pendingHomeFeed, setPendingHomeFeed] = createSignal<{
   items: Artwork[];
@@ -530,16 +531,34 @@ export async function toggleBookmark(artwork: Artwork) {
   }
 }
 
+let swapTimer: ReturnType<typeof setTimeout> | undefined;
+
 export function applyPendingHomeFeed() {
   const pending = pendingHomeFeed();
   if (!pending) return;
   setPendingHomeFeed(null);
   setFeedMode("recommended");
   setCachedFeed("recommended", pending);
-  setRawArtworks(pending.items);
-  setNextOffset(pending.nextOffset);
   setFeedError(null);
   setFeedLoading(false);
+
+  const commit = () => {
+    setRawArtworks(pending.items);
+    setNextOffset(pending.nextOffset);
+    setFeedSwapping(false);
+  };
+
+  if (
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    commit();
+    return;
+  }
+
+  if (swapTimer !== undefined) clearTimeout(swapTimer);
+  setFeedSwapping(true);
+  swapTimer = setTimeout(commit, 120);
 }
 
 export {
@@ -553,6 +572,7 @@ export {
   filteredArtworks,
   nextOffset,
   feedLoading,
+  feedSwapping,
   initialImagesReady,
   preloadProgress,
   feedLoadingMore,
