@@ -50,32 +50,6 @@ const MAX_MOUNTS_PER_FRAME = 2;
 const SCROLL_BUCKET_PX = 120;
 const SPATIAL_BUCKET_HEIGHT = 250;
 
-interface FrameCounters {
-  mounted: number;
-  unmounted: number;
-  ipc: number;
-  layoutRuns: number;
-  decodes: number;
-}
-
-const devCounters: FrameCounters = {
-  mounted: 0,
-  unmounted: 0,
-  ipc: 0,
-  layoutRuns: 0,
-  decodes: 0,
-};
-
-function resetDevCounters(): FrameCounters {
-  const snap = { ...devCounters };
-  devCounters.mounted = 0;
-  devCounters.unmounted = 0;
-  devCounters.ipc = 0;
-  devCounters.layoutRuns = 0;
-  devCounters.decodes = 0;
-  return snap;
-}
-
 export function VirtualGrid(props: VirtualGridProps) {
   let containerRef: HTMLDivElement | undefined;
 
@@ -91,80 +65,6 @@ export function VirtualGrid(props: VirtualGridProps) {
   const isScrolling = () => performance.now() < scrollingUntil;
   const slotMap = new Map<number, CardSlot>();
   const mountedIds = new Set<number>();
-
-  // Dev-only scroll frame-time logger (buffers during scroll, flushes when idle)
-  let perfRafId: number | null = null;
-  let perfFlushTimer: ReturnType<typeof setTimeout> | undefined;
-  let perfLastNow = 0;
-  let perfActiveUntil = 0;
-  let perfTotalFrames = 0;
-  let perfSlowFrames: Array<FrameCounters & { ms: number; scrollTop: number }> = [];
-
-  const flushScrollPerf = () => {
-    if (!import.meta.env.DEV) return;
-    if (perfTotalFrames === 0 && perfSlowFrames.length === 0) return;
-    const gridName = props.scrollParent ? "related" : "home";
-    const slowCount = perfSlowFrames.length;
-    const jankCount = perfSlowFrames.filter((f) => f.ms > 20).length;
-    const maxMs =
-      slowCount > 0 ? Math.max(...perfSlowFrames.map((f) => f.ms)) : 0;
-    const sumMounted = perfSlowFrames.reduce((a, f) => a + f.mounted, 0);
-    const sumUnmounted = perfSlowFrames.reduce((a, f) => a + f.unmounted, 0);
-    const sumIpc = perfSlowFrames.reduce((a, f) => a + f.ipc, 0);
-    const sumLayout = perfSlowFrames.reduce((a, f) => a + f.layoutRuns, 0);
-    const sumDecodes = perfSlowFrames.reduce((a, f) => a + f.decodes, 0);
-    console.log(
-      `[scroll-perf:${gridName}] frames=${perfTotalFrames} slow(>16.7ms)=${slowCount} jank(>20ms)=${jankCount} maxMs=${maxMs}ms | slow-frame totals: mounted=${sumMounted} unmounted=${sumUnmounted} ipc=${sumIpc} layout=${sumLayout} decodes=${sumDecodes}`,
-    );
-    if (slowCount > 0) {
-      console.table(perfSlowFrames.slice(0, 40));
-    }
-    perfTotalFrames = 0;
-    perfSlowFrames = [];
-  };
-
-  const stepPerfMonitor = (now: number) => {
-    if (!import.meta.env.DEV) return;
-    if (perfLastNow > 0) {
-      const dt = now - perfLastNow;
-      const snap = resetDevCounters();
-      perfTotalFrames += 1;
-      if (dt > 16.7) {
-        const scroller = props.scrollParent ?? containerRef;
-        perfSlowFrames.push({
-          ms: Math.round(dt * 10) / 10,
-          mounted: snap.mounted,
-          unmounted: snap.unmounted,
-          ipc: snap.ipc,
-          layoutRuns: snap.layoutRuns,
-          decodes: snap.decodes,
-          scrollTop: Math.round(scroller?.scrollTop ?? 0),
-        });
-      }
-    }
-    perfLastNow = now;
-    if (now < perfActiveUntil) {
-      perfRafId = requestAnimationFrame(stepPerfMonitor);
-    } else {
-      perfRafId = null;
-      perfLastNow = 0;
-      flushScrollPerf();
-    }
-  };
-
-  const noteScrollActivity = () => {
-    if (!import.meta.env.DEV) return;
-    perfActiveUntil = performance.now() + 350;
-    if (perfFlushTimer !== undefined) clearTimeout(perfFlushTimer);
-    perfFlushTimer = setTimeout(() => {
-      if (perfRafId === null) flushScrollPerf();
-    }, 400);
-    if (perfRafId === null) {
-      resetDevCounters();
-      perfLastNow = 0;
-      perfRafId = requestAnimationFrame(stepPerfMonitor);
-    }
-  };
 
   onMount(() => {
     if (!containerRef) return;
@@ -201,13 +101,10 @@ export function VirtualGrid(props: VirtualGridProps) {
       }
       if (rafId !== null) cancelAnimationFrame(rafId);
       if (mountDrainRafId !== null) cancelAnimationFrame(mountDrainRafId);
-      if (perfRafId !== null) cancelAnimationFrame(perfRafId);
-      if (perfFlushTimer !== undefined) clearTimeout(perfFlushTimer);
     });
   });
 
   const layout = createMemo(() => {
-    if (import.meta.env.DEV) devCounters.layoutRuns += 1;
     const width = Math.max(240, containerWidth() - PADDING * 2);
     const baseWidth = props.targetCardWidth ?? 250;
     const targetColWidth = Math.round(baseWidth * (uiZoom() / 100));
@@ -368,7 +265,6 @@ export function VirtualGrid(props: VirtualGridProps) {
 
   const handleScroll = () => {
     scrollingUntil = performance.now() + 150;
-    noteScrollActivity();
     const scroller = props.scrollParent ?? containerRef;
     if (!scroller || !containerRef || rafId !== null) return;
     rafId = requestAnimationFrame(() => {
@@ -475,10 +371,6 @@ function GridCard(props: GridCardProps) {
   let heartPopTimer: ReturnType<typeof setTimeout> | undefined;
   let prefetchStarted = false;
 
-  onMount(() => {
-    if (import.meta.env.DEV) devCounters.mounted += 1;
-  });
-
   const clearHoverTimers = () => {
     if (hoverTimer !== undefined) {
       clearTimeout(hoverTimer);
@@ -512,7 +404,6 @@ function GridCard(props: GridCardProps) {
       hoverTimer = setTimeout(() => {
         if (props.isScrolling()) return;
         prefetchStarted = true;
-        if (import.meta.env.DEV) devCounters.ipc += 1;
         void invoke("prefetch_hover", { items: hoverItems });
       }, 90);
     }
@@ -527,13 +418,11 @@ function GridCard(props: GridCardProps) {
     clearHoverTimers();
     if (prefetchStarted) {
       prefetchStarted = false;
-      if (import.meta.env.DEV) devCounters.ipc += 1;
       void invoke("cancel_hover_prefetch");
     }
   };
 
   onCleanup(() => {
-    if (import.meta.env.DEV) devCounters.unmounted += 1;
     clearHoverTimers();
     if (heartPopTimer !== undefined) clearTimeout(heartPopTimer);
   });
@@ -554,7 +443,6 @@ function GridCard(props: GridCardProps) {
 
   const handleLoad = (e: Event) => {
     const markDecoded = () => {
-      if (import.meta.env.DEV) devCounters.decodes += 1;
       decodedCardIds.add(artwork().id);
       setDecoded(true);
     };

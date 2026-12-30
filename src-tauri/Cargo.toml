@@ -1,6 +1,6 @@
 [package]
 name = "fpixiv"
-version = "0.1.0"
+version = "1.0.0"
 description = "f(ast) pixiv - high-performance desktop Pixiv artwork viewer"
 authors = ["fpixiv"]
 edition = "2021"
