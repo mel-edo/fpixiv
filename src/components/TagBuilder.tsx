@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
+import { For, Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import {
   localFilters,
@@ -91,9 +91,62 @@ export function TagBuilder(props: TagBuilderProps) {
   };
 
   let inputRef: HTMLInputElement | undefined;
+  let optionRefs: (HTMLButtonElement | undefined)[] = [];
   let acTimer: ReturnType<typeof setTimeout> | undefined;
   let acRunId = 0;
   let skipNextAutocomplete = false;
+  const [acEmpty, setAcEmpty] = createSignal(false);
+
+  onMount(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT" ||
+        target?.isContentEditable;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        inputRef?.focus();
+        inputRef?.select();
+      } else if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !inInput) {
+        e.preventDefault();
+        inputRef?.focus();
+      }
+    };
+    window.addEventListener("keydown", onGlobalKeyDown);
+    onCleanup(() => window.removeEventListener("keydown", onGlobalKeyDown));
+  });
+
+  createEffect(() => {
+    const idx = activeIdx();
+    if (idx >= 0) {
+      optionRefs[idx]?.scrollIntoView({ block: "nearest" });
+    }
+  });
+
+  const activeFilterCount = () => {
+    const f = localFilters();
+    let count = 0;
+    if (f.hide_ai) count += 1;
+    if (f.exact_tag_match) count += 1;
+    if (f.min_bookmarks !== null) count += 1;
+    if (f.page_filter !== "all") count += 1;
+    if (f.aspect_ratio !== "all") count += 1;
+    if (f.safety !== "all") count += 1;
+    return count;
+  };
+
+  const resetFilters = () => {
+    setLocalFilters({
+      hide_ai: false,
+      min_bookmarks: null,
+      page_filter: "all",
+      aspect_ratio: "all",
+      safety: "all",
+      exact_tag_match: false,
+    });
+  };
 
   // Extract the last token being typed (preserving any '-' or '(' prefix)
   const extractActiveToken = (raw: string): { prefix: string; term: string } => {
@@ -120,6 +173,7 @@ export function TagBuilder(props: TagBuilderProps) {
     if (!term || isOperator || (!hasNonAscii && term.length < 2)) {
       setSuggestions([]);
       setRelatedTags([]);
+      setAcEmpty(false);
       setDropdownOpen(false);
       return;
     }
@@ -133,17 +187,20 @@ export function TagBuilder(props: TagBuilderProps) {
             { word: term },
           );
           if (runId === acRunId) {
-            setSuggestions(res.autocomplete.slice(0, 8));
-            setRelatedTags(res.related.slice(0, 5));
+            const ac = res.autocomplete.slice(0, 8);
+            const rel = res.related.slice(0, 5);
+            setSuggestions(ac);
+            setRelatedTags(rel);
             setActiveIdx(-1);
-            setDropdownOpen(
-              res.autocomplete.length > 0 || res.related.length > 0,
-            );
+            const hasAny = ac.length > 0 || rel.length > 0;
+            setAcEmpty(!hasAny);
+            setDropdownOpen(true);
           }
         } catch {
           if (runId === acRunId) {
             setSuggestions([]);
             setRelatedTags([]);
+            setAcEmpty(false);
             setDropdownOpen(false);
           }
         }
@@ -223,6 +280,19 @@ export function TagBuilder(props: TagBuilderProps) {
     <div class="w-full space-y-2">
       <form onSubmit={handleSubmit} class="flex items-center gap-2">
         <div class="relative flex-1">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500"
+          >
+            <circle cx="11" cy="11" r="8" />
+            <path d="m21 21-4.3-4.3" />
+          </svg>
           <input
             ref={inputRef}
             type="text"
@@ -242,10 +312,19 @@ export function TagBuilder(props: TagBuilderProps) {
                 setFocused(false);
               }, 150)
             }
-            placeholder='Search tags (English or Japanese): citlali, landscape, (cat OR fox) -ai_generated'
-            class="w-full rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-2 pr-8 text-sm text-white placeholder-neutral-500 focus:border-sky-500 focus:outline-none font-mono"
+            placeholder="Search tags (English or Japanese)..."
+            class="w-full rounded-lg border border-neutral-800/90 bg-neutral-900/90 py-1.5 pl-9 pr-16 text-sm text-white placeholder-neutral-500 transition-colors focus:border-sky-500/80 focus:bg-neutral-900 focus:outline-none font-mono"
           />
-          <Show when={queryText().length > 0}>
+          <Show
+            when={queryText().length > 0}
+            fallback={
+              <Show when={!focused()}>
+                <kbd class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-neutral-800 bg-neutral-950 px-1.5 py-0.5 font-mono text-[10px] text-neutral-500">
+                  /
+                </kbd>
+              </Show>
+            }
+          >
             <div class="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
               <Show when={queryText().trim().length > 0 && !queryError() && rawArtworks().length > 0}>
                 <span class="rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] font-mono text-neutral-400">
@@ -258,6 +337,8 @@ export function TagBuilder(props: TagBuilderProps) {
                 onClick={() => {
                   setQueryText("");
                   setSuggestions([]);
+                  setRelatedTags([]);
+                  setAcEmpty(false);
                   setDropdownOpen(false);
                   if (feedMode() === "search") {
                     void loadFeed("recommended");
@@ -274,15 +355,23 @@ export function TagBuilder(props: TagBuilderProps) {
           <Show
             when={
               (dropdownOpen() &&
-                (suggestions().length > 0 || relatedTags().length > 0)) ||
+                (suggestions().length > 0 || relatedTags().length > 0 || acEmpty())) ||
               (focused() && recentSearches().length > 0 && !queryText().trim())
             }
           >
-            <div class="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900 shadow-2xl">
+            <div class="absolute left-0 right-0 top-full z-50 mt-1.5 max-h-72 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900/95 shadow-2xl backdrop-blur-md">
+              <Show when={dropdownOpen() && acEmpty() && suggestions().length === 0 && relatedTags().length === 0}>
+                <div class="px-3 py-2 text-xs text-neutral-500">
+                  No matching tags
+                </div>
+              </Show>
               <Show when={dropdownOpen() && suggestions().length > 0}>
                 <For each={suggestions()}>
                   {(tag, idx) => (
                     <button
+                      ref={(el) => {
+                        optionRefs[idx()] = el;
+                      }}
                       type="button"
                       onMouseDown={(e) => {
                         e.preventDefault();
@@ -315,6 +404,9 @@ export function TagBuilder(props: TagBuilderProps) {
                     const globalIdx = () => suggestions().length + relIdx();
                     return (
                       <button
+                        ref={(el) => {
+                          optionRefs[globalIdx()] = el;
+                        }}
                         type="button"
                         onMouseDown={(e) => {
                           e.preventDefault();
@@ -410,14 +502,25 @@ export function TagBuilder(props: TagBuilderProps) {
         <button
           type="button"
           onClick={() => setShowFilters((v) => !v)}
-          class="rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-2 text-xs font-medium text-neutral-300 hover:bg-neutral-800"
+          class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors"
+          classList={{
+            "border-sky-500/50 bg-sky-500/15 text-sky-300":
+              showFilters() || activeFilterCount() > 0,
+            "border-neutral-800 bg-neutral-900 text-neutral-300 hover:bg-neutral-800":
+              !showFilters() && activeFilterCount() === 0,
+          }}
         >
-          Filters
+          <span>Filters</span>
+          <Show when={activeFilterCount() > 0}>
+            <span class="rounded bg-sky-500/25 px-1 font-mono text-[10px] text-sky-200">
+              {activeFilterCount()}
+            </span>
+          </Show>
         </button>
 
         <button
           type="submit"
-          class="rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-400 transition-colors"
+          class="rounded-lg bg-sky-500 px-4 py-1.5 text-xs font-semibold text-white hover:bg-sky-400 transition-colors"
         >
           Search
         </button>
@@ -531,6 +634,16 @@ export function TagBuilder(props: TagBuilderProps) {
                 <option value="r18_only">R-18 Only</option>
               </select>
             </label>
+
+            <Show when={activeFilterCount() > 0}>
+              <button
+                type="button"
+                onClick={resetFilters}
+                class="ml-auto rounded border border-neutral-700 px-2 py-1 text-[11px] text-neutral-300 hover:bg-neutral-800 hover:text-white transition-colors"
+              >
+                Reset
+              </button>
+            </Show>
           </div>
         </div>
       </Show>

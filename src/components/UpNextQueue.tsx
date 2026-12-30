@@ -102,7 +102,7 @@ export function UpNextQueue() {
               <span class="text-xs font-semibold uppercase tracking-wider text-neutral-200">
                 Up Next
               </span>
-              <span class="rounded-full bg-sky-500/15 px-2 py-0.5 font-mono text-[11px] text-sky-300">
+              <span class="rounded-md bg-neutral-800 px-1.5 py-0.5 font-mono text-[11px] text-neutral-300">
                 {viewerQueue().length}
               </span>
             </div>

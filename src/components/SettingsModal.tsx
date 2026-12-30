@@ -345,7 +345,7 @@ export function SettingsModal(props: SettingsModalProps) {
               <div class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
                 <For each={blacklistedTags()}>
                   {(tag) => (
-                    <span class="inline-flex items-center gap-1 rounded-full border border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-xs text-neutral-200">
+                    <span class="inline-flex items-center gap-1.5 rounded-md border border-neutral-800 bg-neutral-950 px-2 py-1 text-xs text-neutral-200">
                       <span>{tag}</span>
                       <button
                         type="button"

@@ -220,11 +220,14 @@ export function App() {
                     : "Reload Home feed (Ctrl+R)"
                 }
                 aria-label="Reload Home feed"
-                class="relative inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-900 text-neutral-400 hover:bg-neutral-800 hover:text-white disabled:opacity-60 transition-colors"
+                class="inline-flex h-8 w-8 items-center justify-center rounded-lg border bg-neutral-900 hover:bg-neutral-800 disabled:opacity-60 transition-colors"
+                classList={{
+                  "border-sky-500/50 text-sky-400":
+                    Boolean(pendingHomeFeed()) && !feedLoading(),
+                  "border-neutral-800 text-neutral-400 hover:text-white":
+                    !pendingHomeFeed() || feedLoading(),
+                }}
               >
-                <Show when={pendingHomeFeed() && !feedLoading()}>
-                  <span class="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-sky-400 ring-2 ring-neutral-950" />
-                </Show>
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
                   viewBox="0 0 24 24"
@@ -288,7 +291,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              class="rounded-full border border-neutral-800 bg-neutral-900 px-3 py-1 text-xs font-medium text-neutral-300 hover:bg-neutral-800 transition-colors"
+              class="rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-1.5 text-xs font-medium text-neutral-300 hover:bg-neutral-800 hover:text-white transition-colors"
             >
               Settings
             </button>
@@ -303,7 +306,16 @@ export function App() {
                     : "Configure Pixiv Auth"
               }
               aria-label="Pixiv Authentication"
-              class="relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-neutral-800 bg-neutral-900 text-neutral-300 hover:bg-neutral-800 hover:text-white transition-colors"
+              class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-900 hover:bg-neutral-800 transition-colors"
+              classList={{
+                "text-emerald-400": authStatus().is_authenticated,
+                "text-amber-400":
+                  !authStatus().is_authenticated &&
+                  authStatus().has_refresh_token,
+                "text-neutral-400 hover:text-white":
+                  !authStatus().is_authenticated &&
+                  !authStatus().has_refresh_token,
+              }}
             >
               <svg
                 xmlns="http://www.w3.org/2000/svg"
@@ -318,18 +330,6 @@ export function App() {
                 <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
                 <circle cx="12" cy="7" r="4" />
               </svg>
-              <span
-                class="absolute top-0.5 right-0.5 h-2 w-2 rounded-full ring-2 ring-neutral-950"
-                classList={{
-                  "bg-emerald-400": authStatus().is_authenticated,
-                  "bg-sky-400":
-                    !authStatus().is_authenticated &&
-                    authStatus().has_refresh_token,
-                  "bg-neutral-600":
-                    !authStatus().is_authenticated &&
-                    !authStatus().has_refresh_token,
-                }}
-              />
             </button>
           </div>
         </div>
@@ -350,9 +350,21 @@ export function App() {
           <button
             type="button"
             onClick={() => applyPendingHomeFeed()}
-            class="absolute top-3 left-1/2 z-30 -translate-x-1/2 flex items-center gap-2 rounded-full border border-sky-500/40 bg-neutral-900/95 px-3.5 py-1.5 text-xs font-medium text-sky-200 shadow-xl backdrop-blur-md hover:border-sky-400 hover:bg-neutral-800 transition-all"
+            class="absolute top-3 left-1/2 z-30 -translate-x-1/2 flex items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-900/95 px-3 py-1.5 text-xs font-medium text-neutral-100 shadow-xl backdrop-blur-md hover:border-sky-500/60 hover:bg-neutral-800 transition-colors"
           >
-            <span class="h-1.5 w-1.5 rounded-full bg-sky-400" />
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="h-3.5 w-3.5 text-sky-400"
+            >
+              <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+              <path d="M21 3v5h-5" />
+            </svg>
             <span>New artworks available, click to refresh</span>
           </button>
         </Show>
