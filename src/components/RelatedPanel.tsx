@@ -32,7 +32,11 @@ export function RelatedPanel(props: RelatedPanelProps) {
       });
       if (reqId !== activeReqId) return;
       const clean = page.items.filter((a) => !isArtworkBlacklisted(a));
-      setItems((prev) => (append ? [...prev, ...clean] : clean));
+      setItems((prev) => {
+        if (!append) return clean;
+        const seen = new Set(prev.map((a) => a.id));
+        return [...prev, ...clean.filter((a) => !seen.has(a.id))];
+      });
       setNextOffset(page.next_offset);
 
       const topBatch = clean.slice(0, 8).flatMap((art) => {

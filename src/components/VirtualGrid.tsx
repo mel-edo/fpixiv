@@ -296,7 +296,14 @@ export function VirtualGrid(props: VirtualGridProps) {
       const activeScroller = props.scrollParent ?? containerRef;
       if (!activeScroller || !containerRef) return;
       const rawSt = activeScroller.scrollTop;
-      const offsetTop = props.scrollParent ? containerRef.offsetTop : 0;
+      const offsetTop = props.scrollParent
+        ? Math.max(
+            0,
+            containerRef.getBoundingClientRect().top -
+              activeScroller.getBoundingClientRect().top +
+              rawSt,
+          )
+        : 0;
       const st = Math.max(0, rawSt - offsetTop);
       const bucket = Math.floor(st / SCROLL_BUCKET_PX) * SCROLL_BUCKET_PX;
       if (bucket !== scrollBucket()) {
@@ -305,7 +312,10 @@ export function VirtualGrid(props: VirtualGridProps) {
 
       const total = layout().totalHeight;
       const vh = activeScroller.clientHeight;
-      if (total > 0 && st + vh >= total * 0.75) {
+      const nearBottom = props.scrollParent
+        ? activeScroller.scrollTop + vh >= activeScroller.scrollHeight - 500
+        : total > 0 && st + vh >= total * 0.75;
+      if (nearBottom) {
         triggerLoadMore();
       }
     });
