@@ -207,10 +207,8 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => {
-                      if (tab.id === "recommended") {
-                        setQueryText("");
-                        setQueryError(null);
-                      }
+                      setQueryText("");
+                      setQueryError(null);
                       void loadFeed(tab.id);
                     }}
                     class="rounded-md px-3 py-1 text-xs font-medium transition-colors"
