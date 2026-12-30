@@ -81,6 +81,7 @@ export function App() {
   const [gridLayers, setGridLayers] = createSignal<GridLayer[]>([
     makeLayer(1, true),
   ]);
+  let crossfadeRevealTimer: number | undefined;
   let crossfadeCleanupTimer: number | undefined;
   let lastCrossfadeTick = 0;
 
@@ -99,19 +100,19 @@ export function App() {
     const next = makeLayer(nextLayerId++, false);
     setGridLayers([...cur, next]);
 
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        next.setVisible(true);
-      });
-    });
+    if (crossfadeRevealTimer !== undefined) clearTimeout(crossfadeRevealTimer);
+    crossfadeRevealTimer = window.setTimeout(() => {
+      next.setVisible(true);
+    }, 45);
 
     if (crossfadeCleanupTimer !== undefined) clearTimeout(crossfadeCleanupTimer);
     crossfadeCleanupTimer = window.setTimeout(() => {
       setGridLayers([next]);
-    }, 260);
+    }, 280);
   });
 
   onCleanup(() => {
+    if (crossfadeRevealTimer !== undefined) clearTimeout(crossfadeRevealTimer);
     if (crossfadeCleanupTimer !== undefined) clearTimeout(crossfadeCleanupTimer);
   });
 

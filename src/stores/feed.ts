@@ -160,7 +160,33 @@ createEffect(() => {
   }
 
   if (items.length === 0) {
+    filterRunId++;
     setFilteredArtworks([]);
+    return;
+  }
+
+  const hasLocalFilter =
+    q.trim().length > 0 ||
+    filters.hide_ai ||
+    filters.min_bookmarks !== null ||
+    filters.page_filter !== "all" ||
+    filters.aspect_ratio !== "all" ||
+    filters.safety !== "all";
+
+  if (!hasLocalFilter) {
+    filterRunId++;
+    const afterBlacklist =
+      _blacklist.length > 0
+        ? items.filter((a) => !isArtworkBlacklisted(a))
+        : items;
+    const sorted =
+      sort === "popular_desc"
+        ? [...afterBlacklist].sort((a, b) => b.total_bookmarks - a.total_bookmarks)
+        : sort === "date_asc" && feedMode() !== "search"
+          ? [...afterBlacklist].reverse()
+          : afterBlacklist;
+    setFilteredArtworks(sorted);
+    setQueryError(null);
     return;
   }
 
