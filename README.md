@@ -6,7 +6,7 @@
   </picture>
 </p>
 
-# f(ast) pixiv (`fpixiv`)
+# f(ast) pixiv
 
 A fast, lightweight desktop Pixiv artwork viewer built with **Tauri v2**, **Rust**, and **SolidJS**.
 
