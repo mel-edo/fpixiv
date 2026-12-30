@@ -1,7 +1,7 @@
 import { createEffect, createSignal } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import type { Artwork, PaginatedArtworks, SearchSort } from "./types";
-import { localFilters, queryText, setQueryError } from "./query";
+import { localFilters, queryError, queryText, setQueryError } from "./query";
 import { blacklistedTags, isArtworkBlacklisted } from "./blacklist";
 import { setActiveArtwork } from "./viewer";
 import { authStatus } from "./auth";
@@ -228,10 +228,9 @@ createEffect(() => {
           setFilteredArtworks(sorted);
           setQueryError(null);
         }
-      } catch (err) {
-        if (runId === filterRunId) {
-          setQueryError(String(err));
-        }
+      } catch {
+        // Ignore transient syntax errors while the user is still typing;
+        // syntax errors are surfaced as a toast on explicit search submission.
       }
     })();
   };
@@ -510,7 +509,15 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
     }
   } catch (err) {
     if (reqId !== activeFeedReqId) return;
-    setFeedError(String(err));
+    const msg = String(err);
+    if (msg.toLowerCase().includes("query syntax error")) {
+      setQueryError(msg);
+      setTimeout(() => {
+        if (queryError() === msg) setQueryError(null);
+      }, 3500);
+    } else {
+      setFeedError(msg);
+    }
     setPreloadProgress(1);
     setInitialImagesReady(true);
   } finally {

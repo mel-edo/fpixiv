@@ -5,6 +5,7 @@ import {
   queryError,
   queryText,
   setLocalFilters,
+  setQueryError,
   setQueryText,
 } from "../stores/query";
 import type {
@@ -333,6 +334,7 @@ export function TagBuilder(props: TagBuilderProps) {
             onInput={(e) => {
               const val = e.currentTarget.value;
               setQueryText(val);
+              if (queryError()) setQueryError(null);
               if (liveSearchTimer !== undefined) clearTimeout(liveSearchTimer);
               const trimmed = val.trim();
               if (!trimmed) {
@@ -576,12 +578,6 @@ export function TagBuilder(props: TagBuilderProps) {
           Search
         </button>
       </form>
-
-      <Show when={queryError()}>
-        <div class="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-300">
-          {queryError()}
-        </div>
-      </Show>
 
       <div
         ref={filtersRef}

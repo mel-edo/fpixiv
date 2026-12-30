@@ -42,7 +42,7 @@ import {
   setRankingMode,
   toggleBookmark,
 } from "./stores/feed";
-import { loadPresets, queryText, setQueryError, setQueryText } from "./stores/query";
+import { loadPresets, queryError, queryText, setQueryError, setQueryText } from "./stores/query";
 import {
   type HistoryRange,
   clearViewHistory,
@@ -455,6 +455,23 @@ export function App() {
 
       {/* Global Sticky Bottom-Right Up Next Queue */}
       <UpNextQueue />
+
+      {/* Query Syntax Error Toast */}
+      <Show when={queryError()}>
+        {(err) => (
+          <div class="fixed bottom-5 left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 items-center gap-2.5 rounded-xl border border-red-500/40 bg-red-950/95 px-3.5 py-2 text-xs text-red-200 shadow-2xl backdrop-blur-md">
+            <span class="truncate">{err()}</span>
+            <button
+              type="button"
+              onClick={() => setQueryError(null)}
+              class="text-red-300/70 hover:text-white"
+              aria-label="Dismiss error"
+            >
+              ×
+            </button>
+          </div>
+        )}
+      </Show>
 
       <AuthModal open={authOpen()} onClose={() => setAuthOpen(false)} />
       <SettingsModal open={settingsOpen()} onClose={() => setSettingsOpen(false)} />
