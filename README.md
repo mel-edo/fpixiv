@@ -8,26 +8,23 @@
 
 # f(ast) pixiv
 
-A fast, lightweight desktop Pixiv artwork viewer built with **Tauri v2**, **Rust**, and **SolidJS**.
-
-Designed to feel like a native local photo gallery rather than a heavy browser—featuring an in-process HTTP/2 `pximg://` image proxy, two-tier L1/L2 caching, windowed multi-page prefetching, and boolean tag filtering.
+A fast, lightweight desktop Pixiv artwork viewer built with Tauri, Rust, and SolidJS.
 
 ## Features
-- **Instant Image Pipeline (`pximg://`):** Custom Tauri URI scheme backed by a shared `reqwest` HTTP/2 connection pool, singleflight request deduplication, `moka` L1 RAM cache, and SQLite WAL-indexed L2 disk cache.
-- **Instant Launch & Buffered Refresh:** Renders your persisted Home feed immediately on startup while fetching and pre-decoding fresh artworks in the background, ready to crossfade in on click (`New artworks — Click to refresh` or `Ctrl+R`).
-- **Windowed Multi-Page Prefetcher (`P0–P3`):** Prioritizes the active page, adjacent pages, and next/previous feed artworks with bounded concurrency, instant cancellation on page jump, and background `Original` quality warming.
-- **Boolean Tag Filtering & Cross-Lingual Autocomplete:** Supports `AND`, `OR`, `NOT` (`-tag`), parentheses, case-insensitive operators, SQLite query presets, blacklisted tags, and English ↔ Japanese tag suggestions (including English translations on related tags).
-- **Smooth Masonry & Elevated Viewer:** Spatial-bucket virtualized grid with hysteresis overscan, hover tag reveal, FLIP open & fade-out viewer transitions, side-by-side multi-page browsing, cursor-anchored zoom, inline related artworks, lazy-loaded comments, view history, sticky hover-expandable **Up Next** queue, and one-click `Save` / `Save All` with folder toast notifications.
-- **Secure Auth:** Browser OAuth PKCE (`pixiv://` deep-link callback) with credentials stored in the OS keychain via `keyring`.
+- **Fast loading & caching:** Caches images in memory and on disk, and preloads upcoming pages and adjacent artworks while you browse.
+- **Tag search & presets:** Search using `AND`, `OR`, `NOT` (`-tag`), and parentheses, save filter presets, hide blacklisted tags, and get English ↔ Japanese tag suggestions.
+- **Clean viewer:** Browse multi-page posts side-by-side or in strip mode, zoom at your cursor, scroll down for related artworks, open comments when you want them, and line up posts in the **Up Next** queue.
+- **Original downloads & history:** Save individual pages or entire multi-page posts in original quality, and filter your view history by day, week, or month.
+- **Browser login:** Sign in through your browser so you never have to enter your Pixiv password inside the app.
 
-## Keyboard & Mouse Shortcuts
+## Shortcuts
 
-### Global & Grid
+### Feed & Global
 | Shortcut | Action |
 | --- | --- |
-| `Ctrl + R` / `Cmd + R` | Reload active feed (or apply pending Home refresh) |
-| `Ctrl + =` / `-` / `0` | Interface zoom (`75%–150%`) |
-| `Ctrl + Click` / `Middle Click` | Add artwork to the **Up Next** queue |
+| `Ctrl + R` / `Cmd + R` | Refresh feed |
+| `Ctrl + =` / `-` / `0` | UI zoom (`75%–150%`) |
+| `Ctrl + Click` / `Middle Click` | Add artwork to **Up Next** queue |
 
 ### Viewer
 | Shortcut | Action |
@@ -35,65 +32,34 @@ Designed to feel like a native local photo gallery rather than a heavy browser�
 | `←` / `→` or `A` / `D` | Previous / Next page or artwork |
 | `Space` / Double-click | Toggle Fit / Zoom |
 | `Ctrl + Scroll` | Zoom at cursor |
-| `O` | Toggle `Original` lossless quality |
+| `O` | Toggle `Original` quality |
 | `B` | Bookmark / Unbookmark |
-| `C` | Toggle Comments drawer |
-| `Alt + ←` / Mouse Back | Return to previous artwork |
-| Click tag (`Shift` / `Alt`) | Append tag to search as `AND` (`NOT` / `OR`) |
+| `C` | Toggle Comments |
+| `Alt + ←` / Mouse Back | Previous artwork in history |
+| Click tag (`Shift` / `Alt`) | Add tag to search (`AND` / `NOT` / `OR`) |
 | `Esc` / Click outside image | Close viewer |
 
 ## Installation
-
-### Linux (Quick Install Script)
-Run the included installer to install system dependencies, build the release binary, and register the `pixiv://` desktop handler:
-```bash
-git clone https://github.com/meledo/fpixiv.git
-cd fpixiv
-./install.sh
-```
-*(Set `PREFIX=/usr/local` or `SKIP_DEPS=1` to customize.)*
-
-### Linux (Manual / Packages)
-Build native bundles (`.deb`, `.rpm`, `.AppImage`):
-```bash
-npm install
-npm run tauri build
-```
-Output bundles are written to `src-tauri/target/release/bundle/`.
-
-### macOS
-Prerequisites: Xcode Command Line Tools (`xcode-select --install`), Rust, and Node.js (`20+`).
-```bash
-git clone https://github.com/meledo/fpixiv.git
-cd fpixiv
-npm install
-npm run tauri build
-```
-Install `src-tauri/target/release/bundle/dmg/*.dmg` (or drag `fpixiv.app` into `/Applications`).
-
-### Windows
-Prerequisites: [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/), WebView2 Runtime (pre-installed on Windows 10/11), Rust, and Node.js (`20+`).
-```powershell
-git clone https://github.com/meledo/fpixiv.git
-cd fpixiv
-npm install
-npm run tauri build
-```
-Run the generated installer in `src-tauri\target\release\bundle\msi\` or `nsis\`.
+Download the latest installer or binary for Linux, macOS, or Windows from the [Releases](../../releases) page.
 
 ## Development
 
 ### Prerequisites
 - **Rust** (`1.92+`) & **Node.js** (`20+`)
-- **Linux:** `webkit2gtk-4.1`, `gtk3`, `librsvg`, and `openssl` development headers
+- **Linux:** `webkit2gtk-4.1`, `gtk3`, `librsvg`, and `openssl` development packages
 
-### Run & Test
+### Run & Build
 ```bash
 npm install
 npm run tauri dev
 ```
 
-Run checks & unit tests:
+Build a release bundle:
+```bash
+npm run tauri build
+```
+
+Run checks & tests:
 ```bash
 npm run build
 cargo test --manifest-path src-tauri/Cargo.toml
