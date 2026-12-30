@@ -672,8 +672,8 @@ export function TagBuilder(props: TagBuilderProps) {
         >
           <span>Filters</span>
           <Show when={activeFilterCount() > 0}>
-            <span class="inline-flex translate-y-[1px] items-center justify-center rounded bg-sky-500/25 px-1.5 py-0.5 font-mono text-[10px] leading-none text-sky-200">
-              {activeFilterCount()}
+            <span class="inline-flex h-4 min-w-4 translate-y-[1px] items-center justify-center rounded bg-sky-500/25 px-1 font-sans text-[10px] font-semibold tabular-nums leading-none text-sky-200">
+              <span class="translate-y-[0.5px]">{activeFilterCount()}</span>
             </span>
           </Show>
         </button>
