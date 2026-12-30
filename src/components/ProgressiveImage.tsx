@@ -50,8 +50,13 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
     decodedHiResUrls.has(initialHiRes),
   );
   let hasShownAny = false;
+  let lastIllustId = props.illustId;
 
   createEffect(() => {
+    if (props.illustId !== lastIllustId) {
+      lastIllustId = props.illustId;
+      hasShownAny = false;
+    }
     const med = mediumSrc();
     const hiRes = targetSrc();
     const startedAt = performance.now();

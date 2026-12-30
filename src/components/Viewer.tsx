@@ -519,18 +519,6 @@ export function Viewer(props: ViewerProps) {
               {viewerQuality() === "original" ? "Original" : "Large (O)"}
             </button>
 
-            <Show when={artwork().page_count > 1}>
-              <button
-                type="button"
-                onClick={() => void handleDownload(true)}
-                disabled={savingMode() !== null}
-                class="rounded-lg border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800 disabled:opacity-60"
-                title="Download all pages (original)"
-              >
-                {savingMode() === "all" ? "Saving..." : "Save All"}
-              </button>
-            </Show>
-
             <button
               type="button"
               onClick={() => setShowComments((c) => !c)}
@@ -625,12 +613,9 @@ export function Viewer(props: ViewerProps) {
                         ref={(el) => {
                           singleMediaRef = el;
                         }}
-                        class="flex items-center justify-center will-change-transform"
+                        class="flex max-h-full max-w-full items-center justify-center will-change-transform"
                         style={{
                           transform: `translate3d(${panX()}px, ${panY()}px, 0) scale(${scale()})`,
-                          "max-width": "100%",
-                          "max-height": "100%",
-                          "aspect-ratio": `${artwork().width} / ${Math.max(1, artwork().height)}`,
                         }}
                       >
                         <ProgressiveImage
@@ -772,6 +757,47 @@ export function Viewer(props: ViewerProps) {
                   "bottom-24": viewerQueue().length > 0,
                 }}
               >
+                <Show when={artwork().page_count > 1}>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleDownload(true);
+                    }}
+                    disabled={savingMode() !== null}
+                    class="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/60 text-neutral-200 backdrop-blur-md shadow-lg transition-colors hover:border-sky-400/50 hover:bg-sky-500/80 hover:text-white disabled:opacity-60"
+                    title={
+                      savingMode() === "all"
+                        ? "Saving all pages..."
+                        : `Save all ${artwork().page_count} pages (original)`
+                    }
+                    aria-label="Save all pages"
+                  >
+                    <Show
+                      when={savingMode() !== "all"}
+                      fallback={
+                        <span class="h-4 w-4 animate-spin rounded-full border-2 border-neutral-300 border-t-transparent" />
+                      }
+                    >
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        class="h-4.5 w-4.5"
+                      >
+                        <path d="M12 3v10" />
+                        <path d="m8 9 4 4 4-4" />
+                        <path d="M4 17h16" />
+                        <path d="M6 21h12" />
+                      </svg>
+                    </Show>
+                  </button>
+                </Show>
+
                 <button
                   type="button"
                   onClick={(e) => {
