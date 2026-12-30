@@ -614,7 +614,8 @@ export function Viewer(props: ViewerProps) {
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
-              class="relative flex items-center justify-center overflow-hidden"
+              class="relative flex w-full items-center justify-center overflow-hidden"
+              style={{ "container-type": "size" }}
               classList={{
                 "h-[calc(100vh-9.5rem)]": scale() <= 1,
                 "h-[calc(100vh-3rem)]": scale() > 1,
@@ -626,26 +627,32 @@ export function Viewer(props: ViewerProps) {
                 when={artwork().page_count > 1 && scale() <= 1}
                 fallback={
                   <Show when={currentPageUrls()}>
-                    {(urls) => (
-                      <div
-                        ref={(el) => {
-                          singleMediaRef = el;
-                        }}
-                        class="flex max-h-full max-w-full items-center justify-center will-change-transform"
-                        style={{
-                          transform: `translate3d(${panX()}px, ${panY()}px, 0) scale(${scale()})`,
-                        }}
-                      >
-                        <ProgressiveImage
-                          illustId={artwork().id}
-                          page={currentPage()}
-                          urls={urls()}
-                          targetTier={viewerQuality()}
-                          alt={artwork().title}
-                          class="max-h-[calc(100vh-10rem)] max-w-full object-contain select-none"
-                        />
-                      </div>
-                    )}
+                    {(urls) => {
+                      const ratio = () =>
+                        artwork().width / Math.max(1, artwork().height);
+                      return (
+                        <div
+                          ref={(el) => {
+                            singleMediaRef = el;
+                          }}
+                          class="flex items-center justify-center will-change-transform"
+                          style={{
+                            transform: `translate3d(${panX()}px, ${panY()}px, 0) scale(${scale()})`,
+                            width: `min(calc(100cqw - 2rem), calc((100cqh - 1rem) * ${ratio()}))`,
+                            height: `min(calc(100cqh - 1rem), calc((100cqw - 2rem) / ${ratio()}))`,
+                          }}
+                        >
+                          <ProgressiveImage
+                            illustId={artwork().id}
+                            page={currentPage()}
+                            urls={urls()}
+                            targetTier={viewerQuality()}
+                            alt={artwork().title}
+                            class="h-full w-full object-contain select-none"
+                          />
+                        </div>
+                      );
+                    }}
                   </Show>
                 }
               >
