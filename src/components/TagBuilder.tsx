@@ -49,14 +49,14 @@ function loadSearchHistory(): string[] {
 interface SmartTagSuggestions {
   alias: string | null;
   autocomplete: Tag[];
-  related: string[];
+  related: Tag[];
 }
 
 export function TagBuilder(props: TagBuilderProps) {
   const [presetName, setPresetName] = createSignal("");
   const [showFilters, setShowFilters] = createSignal(false);
   const [suggestions, setSuggestions] = createSignal<Tag[]>([]);
-  const [relatedTags, setRelatedTags] = createSignal<string[]>([]);
+  const [relatedTags, setRelatedTags] = createSignal<Tag[]>([]);
   const [savedAlias, setSavedAlias] = createSignal<{ term: string; jp: string } | null>(null);
   const [pendingAliasOffer, setPendingAliasOffer] = createSignal<{
     term: string;
@@ -358,12 +358,16 @@ export function TagBuilder(props: TagBuilderProps) {
                       type="button"
                       onMouseDown={(e) => {
                         e.preventDefault();
-                        applySuggestion({ name: rel, translated_name: null }, true);
+                        applySuggestion(rel, true);
                       }}
                       class="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs text-neutral-200 hover:bg-neutral-800"
                     >
-                      <span class="font-medium text-indigo-300">#{rel}</span>
-                      <span class="text-[10px] text-neutral-500">Related</span>
+                      <span class="font-medium text-indigo-300">#{rel.name}</span>
+                      <Show when={rel.translated_name}>
+                        <span class="text-neutral-400">
+                          {rel.translated_name}
+                        </span>
+                      </Show>
                     </button>
                   )}
                 </For>

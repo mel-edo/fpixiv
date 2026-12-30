@@ -93,6 +93,14 @@ pub struct RawAjaxSearchResponse {
 pub struct RawAjaxSearchBody {
     #[serde(default, rename = "relatedTags")]
     pub related_tags: Vec<String>,
+    #[serde(default, rename = "tagTranslation")]
+    pub tag_translation: std::collections::HashMap<String, RawTagTranslation>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RawTagTranslation {
+    #[serde(default)]
+    pub en: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

@@ -28,7 +28,7 @@ pub struct PixivClient {
     /// In-memory TTL cache (5 minutes) for lazy-loaded comment pages.
     comments_cache: Cache<String, PaginatedComments>,
     /// In-memory TTL cache (5 minutes) for `ajax/search/artworks/{term}?lang=en` relatedTags.
-    related_tags_cache: Cache<String, Vec<String>>,
+    related_tags_cache: Cache<String, Vec<Tag>>,
 }
 
 impl PixivClient {
@@ -130,9 +130,10 @@ impl PixivClient {
         }
     }
 
-    /// Fetches `body.relatedTags` from `https://www.pixiv.net/ajax/search/artworks/{term}?lang=en`
+    /// Fetches `body.relatedTags` (with English `tagTranslation`) from
+    /// `https://www.pixiv.net/ajax/search/artworks/{term}?lang=en`
     /// with a 5-minute TTL cache, removing duplicates and the typed term itself.
-    pub async fn fetch_related_search_tags(&self, word: &str) -> Vec<String> {
+    pub async fn fetch_related_search_tags(&self, word: &str) -> Vec<Tag> {
         let trimmed = word.trim();
         if trimmed.is_empty() {
             return Vec::new();
@@ -175,10 +176,20 @@ impl PixivClient {
         let mut out = Vec::new();
 
         if let Some(body) = raw.body {
+            let translations = body.tag_translation;
             for tag in body.related_tags {
                 let norm = tag.trim().to_ascii_lowercase();
                 if !norm.is_empty() && seen.insert(norm) {
-                    out.push(tag);
+                    let translated_name = translations
+                        .get(&tag)
+                        .and_then(|t| t.en.as_deref())
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case(&tag))
+                        .map(str::to_owned);
+                    out.push(Tag {
+                        name: tag,
+                        translated_name,
+                    });
                 }
             }
         }

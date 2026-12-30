@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 use tauri::http::{header, Request, Response, StatusCode};
 use tokio_util::sync::CancellationToken;
-use tracing::{info, warn};
+use tracing::{debug, warn};
 use url::Url;
 
 use crate::cache::{CacheHitSource, TwoTierCache};
@@ -83,7 +83,7 @@ impl ImageProxy {
             return Err(AppError::SingleflightCancelled);
         }
         if let Some((hit, source)) = self.cache.get_with_source(key).await? {
-            info!(
+            debug!(
                 key = %key.as_storage_key(),
                 source = source.as_str(),
                 elapsed_ms = started.elapsed().as_millis() as u64,
@@ -137,7 +137,7 @@ impl ImageProxy {
             })
             .await?;
 
-        info!(
+        debug!(
             key = %storage_key,
             source = CacheHitSource::Network.as_str(),
             elapsed_ms = started.elapsed().as_millis() as u64,

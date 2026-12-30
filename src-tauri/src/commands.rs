@@ -139,7 +139,7 @@ pub async fn autocomplete_tags(
 pub struct SmartTagSuggestions {
     pub alias: Option<String>,
     pub autocomplete: Vec<Tag>,
-    pub related: Vec<String>,
+    pub related: Vec<Tag>,
 }
 
 #[tauri::command]
