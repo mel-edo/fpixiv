@@ -384,6 +384,15 @@ export function TagBuilder(props: TagBuilderProps) {
         const picked = allDropdownTags()[activeIdx()];
         if (picked) applySuggestion(picked);
       }
+    } else if (e.key === "Delete" && recent && activeIdx() >= 0) {
+      e.preventDefault();
+      const idx = activeIdx();
+      const target = recentSearches()[idx];
+      if (target) {
+        removeSearchHistory(target);
+        const nextLen = recentSearches().length;
+        setActiveIdx(nextLen === 0 ? -1 : Math.min(idx, nextLen - 1));
+      }
     }
   };
 
