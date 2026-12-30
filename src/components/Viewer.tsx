@@ -452,37 +452,6 @@ export function Viewer(props: ViewerProps) {
     }
   };
 
-  // Reverse FLIP / fade-out when closing the viewer.
-  createEffect(() => {
-    if (!closingViewer()) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) return;
-    const art = artwork();
-    const page = currentPage();
-    const mode = viewMode();
-    const src = openSourceRect();
-    const targetEl =
-      art.page_count > 1 && mode === "single"
-        ? slideRefs[page]
-        : singleMediaRef;
-
-    if (targetEl && src && scale() <= 1 && (!scrollRef || scrollRef.scrollTop < 120)) {
-      const target = targetEl.getBoundingClientRect();
-      if (target.width > 0 && target.height > 0) {
-        const dx = src.left + src.width / 2 - (target.left + target.width / 2);
-        const dy = src.top + src.height / 2 - (target.top + target.height / 2);
-        const s = Math.max(
-          0.08,
-          Math.min(src.width / target.width, src.height / target.height),
-        );
-        targetEl.style.transition =
-          "transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease-out";
-        targetEl.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${s})`;
-        targetEl.style.opacity = "0";
-      }
-    }
-  });
-
   return (
     <div
       class="fixed inset-0 z-40 flex flex-col bg-black/80 backdrop-blur-md text-neutral-100 animate-viewer-fade transition-opacity duration-150 ease-out motion-reduce:transition-none"
