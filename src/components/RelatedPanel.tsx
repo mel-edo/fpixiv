@@ -6,6 +6,7 @@ import { VirtualGrid } from "./VirtualGrid";
 
 interface RelatedPanelProps {
   illustId: number;
+  sourceArtwork?: Artwork;
   onSelectArtwork: (artwork: Artwork) => void;
   onClose?: () => void;
   onBackdropClick?: () => void;
@@ -23,6 +24,43 @@ export function RelatedPanel(props: RelatedPanelProps) {
 
   let activeReqId = 0;
   const usedSeeds = new Set<number>();
+  const directRelatedIds = new Set<number>();
+
+  const pickNextSeed = (): Artwork | undefined => {
+    const candidates = items().filter((a) => !usedSeeds.has(a.id));
+    if (candidates.length === 0) return undefined;
+
+    const src = props.sourceArtwork;
+    const srcTags = new Set(
+      (src?.tags ?? []).map((t) => t.name.toLowerCase()),
+    );
+    const srcUserId = src?.user_id;
+
+    let best = candidates[0];
+    let bestScore = -Infinity;
+    for (const c of candidates) {
+      let score = 0;
+      if (srcTags.size > 0) {
+        let overlap = 0;
+        for (const t of c.tags) {
+          if (srcTags.has(t.name.toLowerCase())) overlap += 1;
+        }
+        score += overlap * 10;
+      }
+      if (srcUserId !== undefined && c.user_id === srcUserId) {
+        score += 8;
+      }
+      if (directRelatedIds.has(c.id)) {
+        score += 4;
+      }
+      score += Math.min(6, Math.log10(Math.max(10, c.total_bookmarks)));
+      if (score > bestScore) {
+        bestScore = score;
+        best = c;
+      }
+    }
+    return best;
+  };
 
   const loadRelated = async (
     targetId: number,
@@ -39,6 +77,9 @@ export function RelatedPanel(props: RelatedPanelProps) {
       });
       if (reqId !== activeReqId) return;
       const clean = page.items.filter((a) => !isArtworkBlacklisted(a));
+      if (targetId === props.illustId) {
+        for (const a of clean) directRelatedIds.add(a.id);
+      }
       let addedCount = clean.length;
       setItems((prev) => {
         if (!append) return clean;
@@ -67,9 +108,9 @@ export function RelatedPanel(props: RelatedPanelProps) {
         void invoke("prefetch_low_priority", { items: topBatch });
       }
 
-      // If a chained seed yielded zero new items and no next_offset, advance to the next seed.
+      // If a chained seed yielded zero new items and no next_offset, advance to the next best seed.
       if (append && addedCount === 0 && !page.next_offset) {
-        const nextSeed = items().find((a) => !usedSeeds.has(a.id));
+        const nextSeed = pickNextSeed();
         if (nextSeed) {
           usedSeeds.add(nextSeed.id);
           setSeedIllustId(nextSeed.id);
@@ -95,7 +136,7 @@ export function RelatedPanel(props: RelatedPanelProps) {
       void loadRelated(seedIllustId(), off, true);
       return;
     }
-    const nextSeed = items().find((a) => !usedSeeds.has(a.id));
+    const nextSeed = pickNextSeed();
     if (nextSeed) {
       usedSeeds.add(nextSeed.id);
       setSeedIllustId(nextSeed.id);
@@ -108,6 +149,7 @@ export function RelatedPanel(props: RelatedPanelProps) {
   createEffect(() => {
     const id = props.illustId;
     usedSeeds.clear();
+    directRelatedIds.clear();
     usedSeeds.add(id);
     setSeedIllustId(id);
     setExhausted(false);

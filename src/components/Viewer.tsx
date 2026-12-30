@@ -915,6 +915,7 @@ export function Viewer(props: ViewerProps) {
           {/* Inline Related Artworks Section (scroll down to view, just like Pixiv) */}
           <RelatedPanel
             illustId={artwork().id}
+            sourceArtwork={artwork()}
             onSelectArtwork={(rel) => openArtwork(rel, 0, true)}
             onBackdropClick={closeViewer}
             scrollParent={scrollRef}
