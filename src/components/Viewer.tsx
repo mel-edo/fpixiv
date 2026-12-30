@@ -168,32 +168,50 @@ export function Viewer(props: ViewerProps) {
     resetZoom();
   });
 
+  let lastCenteredId: number | null = null;
+
   // Scroll back to top when opening a new artwork (e.g. from Related Artworks)
   createEffect(() => {
     artwork().id;
     if (scrollRef) {
       scrollRef.scrollTop = 0;
     }
-    if (hScrollRef) {
-      hScrollRef.scrollLeft = 0;
-    }
   });
 
-  // Sync horizontal multi-page container when currentPage changes via click/keyboard/PrefetchBar
+  // Center the active slide in horizontal multi-page mode (instant on artwork change, smooth on page change)
   createEffect(() => {
+    const art = artwork();
     const page = currentPage();
-    if (hScrollRef && !syncingFromScroll && viewMode() === "single") {
-      const targetSlide = slideRefs[page];
-      if (targetSlide) {
-        programmaticScrollUntil = performance.now() + 500;
-        const targetLeft =
+    const mode = viewMode();
+    const isNewArtwork = art.id !== lastCenteredId;
+    if (isNewArtwork) {
+      lastCenteredId = art.id;
+    }
+    if (hScrollRef && !syncingFromScroll && mode === "single" && art.page_count > 1) {
+      const centerSlide = () => {
+        if (!hScrollRef) return;
+        const targetSlide = slideRefs[page];
+        if (!targetSlide) return;
+        const targetLeft = Math.max(
+          0,
           targetSlide.offsetLeft +
-          targetSlide.offsetWidth / 2 -
-          hScrollRef.clientWidth / 2;
-        hScrollRef.scrollTo({
-          left: Math.max(0, targetLeft),
-          behavior: "smooth",
-        });
+            targetSlide.offsetWidth / 2 -
+            hScrollRef.clientWidth / 2,
+        );
+        if (isNewArtwork) {
+          hScrollRef.scrollLeft = targetLeft;
+        } else {
+          programmaticScrollUntil = performance.now() + 500;
+          hScrollRef.scrollTo({
+            left: targetLeft,
+            behavior: "smooth",
+          });
+        }
+      };
+      if (isNewArtwork) {
+        requestAnimationFrame(centerSlide);
+      } else {
+        centerSlide();
       }
     }
   });
@@ -678,7 +696,7 @@ export function Viewer(props: ViewerProps) {
                       closeViewer();
                     }
                   }}
-                  class="flex max-h-[calc(100vh-10.5rem)] w-full items-center gap-4 overflow-x-auto overflow-y-hidden px-[14vw]"
+                  class="flex max-h-[calc(100vh-10.5rem)] w-full items-center gap-4 overflow-x-auto overflow-y-hidden px-[50%]"
                 >
                   <For each={artwork().pages}>
                     {(pageUrls, idx) => {
