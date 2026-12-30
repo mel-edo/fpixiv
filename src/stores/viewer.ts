@@ -15,6 +15,8 @@ export interface SourceRect {
 
 const [activeArtwork, setActiveArtwork] = createSignal<Artwork | null>(null);
 const [openSourceRect, setOpenSourceRect] = createSignal<SourceRect | null>(null);
+const [closingViewer, setClosingViewer] = createSignal(false);
+let closeViewerTimer: ReturnType<typeof setTimeout> | undefined;
 const [currentPage, setCurrentPage] = createSignal(0);
 const [viewMode, setViewMode] = createSignal<ViewMode>("single");
 const [viewerQuality, setViewerQuality] = createSignal<ViewerQuality>("large");
@@ -73,6 +75,11 @@ export function openArtwork(
   } else if (!pushHistory) {
     setHistoryStack([]);
   }
+  if (closeViewerTimer !== undefined) {
+    clearTimeout(closeViewerTimer);
+    closeViewerTimer = undefined;
+  }
+  setClosingViewer(false);
   setOpenSourceRect(sourceRect);
   setActiveArtwork(artwork);
   setCurrentPage(page);
@@ -94,16 +101,39 @@ export function goBackArtwork(): boolean {
 }
 
 export function closeViewer() {
-  setActiveArtwork(null);
-  setOpenSourceRect(null);
-  setHistoryStack([]);
-  setShowComments(false);
+  if (!activeArtwork()) return;
+  const reduced =
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduced || closingViewer()) {
+    if (closeViewerTimer !== undefined) {
+      clearTimeout(closeViewerTimer);
+      closeViewerTimer = undefined;
+    }
+    setClosingViewer(false);
+    setActiveArtwork(null);
+    setOpenSourceRect(null);
+    setHistoryStack([]);
+    setShowComments(false);
+    return;
+  }
+
+  setClosingViewer(true);
+  closeViewerTimer = setTimeout(() => {
+    closeViewerTimer = undefined;
+    setClosingViewer(false);
+    setActiveArtwork(null);
+    setOpenSourceRect(null);
+    setHistoryStack([]);
+    setShowComments(false);
+  }, 165);
 }
 
 export {
   activeArtwork,
   setActiveArtwork,
   openSourceRect,
+  closingViewer,
   currentPage,
   setCurrentPage,
   viewMode,
