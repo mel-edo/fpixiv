@@ -268,6 +268,24 @@ export function TagBuilder(props: TagBuilderProps) {
   };
 
   const allDropdownTags = () => [...suggestions(), ...relatedTags()];
+  const showingRecent = () =>
+    focused() && recentSearches().length > 0 && !queryText().trim();
+
+  const applyRecentSearch = (term: string) => {
+    if (acTimer !== undefined) clearTimeout(acTimer);
+    if (liveSearchTimer !== undefined) clearTimeout(liveSearchTimer);
+    acRunId++;
+    skipNextAutocomplete = true;
+    setQueryText(term);
+    setFocused(false);
+    setDropdownOpen(false);
+    setSuggestions([]);
+    setActiveIdx(-1);
+    inputRef?.blur();
+    lastSubmittedQuery = term.trim();
+    recordSearchHistory(term);
+    props.onSearch(term, true);
+  };
 
   const handleInputKeyDown = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
@@ -281,18 +299,29 @@ export function TagBuilder(props: TagBuilderProps) {
       }
       return;
     }
-    const all = allDropdownTags();
-    if (!dropdownOpen() || all.length === 0) return;
+    const recent = showingRecent();
+    const listLen = recent
+      ? recentSearches().length
+      : dropdownOpen()
+        ? allDropdownTags().length
+        : 0;
+    if (listLen === 0) return;
+
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setActiveIdx((i) => (i + 1) % all.length);
+      setActiveIdx((i) => (i + 1) % listLen);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setActiveIdx((i) => (i <= 0 ? all.length - 1 : i - 1));
+      setActiveIdx((i) => (i <= 0 ? listLen - 1 : i - 1));
     } else if (e.key === "Enter" && activeIdx() >= 0) {
       e.preventDefault();
-      const picked = all[activeIdx()];
-      if (picked) applySuggestion(picked);
+      if (recent) {
+        const picked = recentSearches()[activeIdx()];
+        if (picked) applyRecentSearch(picked);
+      } else {
+        const picked = allDropdownTags()[activeIdx()];
+        if (picked) applySuggestion(picked);
+      }
     }
   };
 
@@ -368,7 +397,10 @@ export function TagBuilder(props: TagBuilderProps) {
               }
             }}
             onKeyDown={handleInputKeyDown}
-            onFocus={() => setFocused(true)}
+            onFocus={() => {
+              setFocused(true);
+              setActiveIdx(-1);
+            }}
             onBlur={() =>
               setTimeout(() => {
                 setDropdownOpen(false);
@@ -495,35 +527,28 @@ export function TagBuilder(props: TagBuilderProps) {
                 </For>
               </Show>
 
-              <Show
-                when={
-                  focused() &&
-                  recentSearches().length > 0 &&
-                  (!dropdownOpen() || suggestions().length === 0)
-                }
-              >
+              <Show when={showingRecent()}>
                 <div class="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-500 border-b border-neutral-800/70">
                   Recent Searches
                 </div>
                 <For each={recentSearches()}>
-                  {(term) => (
-                    <div class="flex items-center justify-between px-3 py-1.5 text-xs text-neutral-200 hover:bg-neutral-800">
+                  {(term, idx) => (
+                    <div
+                      class="flex items-center justify-between px-3 py-1.5 text-xs transition-colors"
+                      classList={{
+                        "bg-sky-500/20 text-white": activeIdx() === idx(),
+                        "text-neutral-200 hover:bg-neutral-800":
+                          activeIdx() !== idx(),
+                      }}
+                    >
                       <button
+                        ref={(el) => {
+                          optionRefs[idx()] = el;
+                        }}
                         type="button"
                         onMouseDown={(e) => {
                           e.preventDefault();
-                          if (acTimer !== undefined) clearTimeout(acTimer);
-                          acRunId++;
-                          skipNextAutocomplete = true;
-                          setQueryText(term);
-                          setFocused(false);
-                          setDropdownOpen(false);
-                          setSuggestions([]);
-                          inputRef?.blur();
-                          if (liveSearchTimer !== undefined) clearTimeout(liveSearchTimer);
-                          lastSubmittedQuery = term.trim();
-                          recordSearchHistory(term);
-                          props.onSearch(term);
+                          applyRecentSearch(term);
                         }}
                         class="flex-1 truncate text-left font-mono"
                       >
