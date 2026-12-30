@@ -66,17 +66,17 @@ export function PrefetchBar(props: PrefetchBarProps) {
 
   return (
     <Show when={props.pageCount > 1}>
-      <div class="pointer-events-auto flex flex-col items-center gap-1.5 rounded-xl border border-neutral-800/80 bg-neutral-900/85 px-3 py-2 backdrop-blur-md shadow-lg">
-        <div class="flex items-center gap-3 text-[11px] font-mono text-neutral-300">
+      <div class="pointer-events-auto flex flex-col items-center gap-1 rounded-lg border border-white/10 bg-black/40 px-2.5 py-1 backdrop-blur-sm opacity-35 hover:opacity-95 transition-opacity duration-150">
+        <div class="flex items-center gap-2 text-[10px] font-mono text-neutral-400 leading-none">
           <span>
-            {props.currentPage + 1} / {props.pageCount}
+            {props.currentPage + 1}/{props.pageCount}
           </span>
           <span class="text-neutral-500">
             {cachedCount()}/{props.pageCount} cached
           </span>
         </div>
 
-        <div class="flex h-1.5 w-48 gap-0.5 overflow-hidden rounded-full bg-neutral-800">
+        <div class="flex h-1 w-36 gap-0.5 overflow-hidden rounded-full bg-white/10">
           <For each={Array.from({ length: props.pageCount }, (_, i) => i)}>
             {(idx) => {
               const isCurrent = () => idx === props.currentPage;
@@ -88,9 +88,9 @@ export function PrefetchBar(props: PrefetchBarProps) {
                   title={`Page ${idx + 1}${isCached() ? " (cached)" : " (pending)"}`}
                   class="h-full flex-1 transition-colors"
                   classList={{
-                    "bg-white": isCurrent(),
-                    "bg-sky-400/80": !isCurrent() && isCached(),
-                    "bg-neutral-700 hover:bg-neutral-600":
+                    "bg-white/85": isCurrent(),
+                    "bg-sky-400/50": !isCurrent() && isCached(),
+                    "bg-white/15 hover:bg-white/30":
                       !isCurrent() && !isCached(),
                   }}
                 />

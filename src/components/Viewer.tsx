@@ -916,7 +916,7 @@ export function Viewer(props: ViewerProps) {
               </div>
 
               <Show when={artwork().page_count > 1}>
-                <div class="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2">
+                <div class="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2">
                   <PrefetchBar
                     illustId={artwork().id}
                     pageCount={artwork().page_count}
