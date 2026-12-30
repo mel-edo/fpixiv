@@ -454,7 +454,7 @@ export function Viewer(props: ViewerProps) {
 
   return (
     <div
-      class="fixed inset-0 z-40 flex flex-col bg-black/80 backdrop-blur-md text-neutral-100"
+      class="fixed inset-0 z-40 flex flex-col bg-black/80 backdrop-blur-[1px] text-neutral-100"
       classList={{
         "animate-viewer-fade": !closingViewer(),
         "animate-viewer-fade-out pointer-events-none": closingViewer(),
@@ -519,16 +519,6 @@ export function Viewer(props: ViewerProps) {
               title="Toggle Original Quality (O)"
             >
               {viewerQuality() === "original" ? "Original" : "Large (O)"}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void handleDownload(false)}
-              disabled={savingMode() !== null}
-              class="rounded-lg border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800 disabled:opacity-60"
-              title="Download original (current page)"
-            >
-              {savingMode() === "single" ? "Saving..." : "Save"}
             </button>
 
             <Show when={artwork().page_count > 1}>
@@ -788,47 +778,91 @@ export function Viewer(props: ViewerProps) {
                 ›
               </button>
 
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setHeartPopping(false);
-                  requestAnimationFrame(() => setHeartPopping(true));
-                  if (heartPopTimer !== undefined) clearTimeout(heartPopTimer);
-                  heartPopTimer = window.setTimeout(
-                    () => setHeartPopping(false),
-                    190,
-                  );
-                  void toggleBookmark(artwork());
-                }}
-                class="absolute right-4 z-20 flex h-10 w-10 items-center justify-center rounded-full border shadow-lg transition-colors"
+              <div
+                class="absolute right-4 z-20 flex items-center gap-2"
                 classList={{
                   "bottom-4": viewerQueue().length === 0,
                   "bottom-24": viewerQueue().length > 0,
-                  "animate-heart-pop": heartPopping(),
-                  "border-rose-400/60 bg-rose-500 text-white":
-                    artwork().is_bookmarked,
-                  "border-white/15 bg-black/60 text-neutral-200 backdrop-blur-md hover:border-rose-400/50 hover:bg-rose-500/80 hover:text-white":
-                    !artwork().is_bookmarked,
                 }}
-                title={`Bookmark (B) · ${artwork().total_bookmarks}`}
-                aria-label={
-                  artwork().is_bookmarked ? "Remove bookmark" : "Bookmark"
-                }
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 24 24"
-                  fill={artwork().is_bookmarked ? "currentColor" : "none"}
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  class="h-4.5 w-4.5 translate-y-[0.5px]"
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void handleDownload(false);
+                  }}
+                  disabled={savingMode() !== null}
+                  class="flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/60 text-neutral-200 backdrop-blur-md shadow-lg transition-colors hover:border-sky-400/50 hover:bg-sky-500/80 hover:text-white disabled:opacity-60"
+                  title={
+                    savingMode() === "single"
+                      ? "Saving..."
+                      : "Download original (current page)"
+                  }
+                  aria-label="Download original"
                 >
-                  <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
-                </svg>
-              </button>
+                  <Show
+                    when={savingMode() !== "single"}
+                    fallback={
+                      <span class="h-4 w-4 animate-spin rounded-full border-2 border-neutral-300 border-t-transparent" />
+                    }
+                  >
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      class="h-4.5 w-4.5"
+                    >
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                      <polyline points="7 10 12 15 17 10" />
+                      <line x1="12" x2="12" y1="15" y2="3" />
+                    </svg>
+                  </Show>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setHeartPopping(false);
+                    requestAnimationFrame(() => setHeartPopping(true));
+                    if (heartPopTimer !== undefined) clearTimeout(heartPopTimer);
+                    heartPopTimer = window.setTimeout(
+                      () => setHeartPopping(false),
+                      190,
+                    );
+                    void toggleBookmark(artwork());
+                  }}
+                  class="flex h-10 w-10 items-center justify-center rounded-full border shadow-lg transition-colors"
+                  classList={{
+                    "animate-heart-pop": heartPopping(),
+                    "border-rose-400/60 bg-rose-500 text-white":
+                      artwork().is_bookmarked,
+                    "border-white/15 bg-black/60 text-neutral-200 backdrop-blur-md hover:border-rose-400/50 hover:bg-rose-500/80 hover:text-white":
+                      !artwork().is_bookmarked,
+                  }}
+                  title={`Bookmark (B) · ${artwork().total_bookmarks}`}
+                  aria-label={
+                    artwork().is_bookmarked ? "Remove bookmark" : "Bookmark"
+                  }
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 24 24"
+                    fill={artwork().is_bookmarked ? "currentColor" : "none"}
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    class="h-4.5 w-4.5 translate-y-[0.5px]"
+                  >
+                    <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
+                  </svg>
+                </button>
+              </div>
 
               <Show when={artwork().page_count > 1}>
                 <div class="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2">
