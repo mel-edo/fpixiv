@@ -713,7 +713,7 @@ export function Viewer(props: ViewerProps) {
                               setCurrentPage(idx());
                             }
                           }}
-                          class="flex shrink-0 items-center justify-center"
+                          class="flex shrink-0 items-center justify-center overflow-hidden rounded border border-neutral-800/60 bg-neutral-900/70"
                           classList={{
                             "cursor-pointer": idx() !== currentPage(),
                           }}
@@ -725,7 +725,7 @@ export function Viewer(props: ViewerProps) {
                           <Show
                             when={Math.abs(idx() - currentPage()) <= 2}
                             fallback={
-                              <div class="h-full w-full bg-neutral-900/40 rounded" />
+                              <div class="h-full w-full bg-neutral-900/70" />
                             }
                           >
                             <ProgressiveImage
