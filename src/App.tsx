@@ -186,9 +186,19 @@ export function App() {
       <header class="shrink-0 border-b border-neutral-800/80 bg-neutral-950/95 px-4 py-3 space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex flex-wrap items-center gap-3">
-            <div class="flex items-center justify-center px-1 select-none">
+            <button
+              type="button"
+              onClick={() => {
+                setQueryText("");
+                setQueryError(null);
+                void loadFeed("recommended");
+              }}
+              title="Go to Home"
+              aria-label="Go to Home"
+              class="flex items-center justify-center px-1 select-none cursor-pointer hover:opacity-90 transition-opacity"
+            >
               <img src={wordmarkUrl} alt="fpixiv" class="h-7 w-auto" />
-            </div>
+            </button>
 
             <nav class="flex items-center gap-1 rounded-lg bg-neutral-900 p-1 border border-neutral-800">
               <For each={FEED_TABS}>
