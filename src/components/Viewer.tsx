@@ -621,7 +621,10 @@ export function Viewer(props: ViewerProps) {
             <div
               ref={stageRef}
               onClick={(e) => {
-                if (scale() <= 1 && e.target === e.currentTarget) {
+                if (
+                  scale() <= 1 &&
+                  (e.target === e.currentTarget || e.target === singleMediaRef)
+                ) {
                   closeViewer();
                 }
               }}
@@ -703,6 +706,15 @@ export function Viewer(props: ViewerProps) {
                   }}
                   onClick={(e) => {
                     e.stopPropagation();
+                    if (e.target !== e.currentTarget) return;
+                    const first = slideRefs[0]?.getBoundingClientRect();
+                    const last =
+                      slideRefs[artwork().pages.length - 1]?.getBoundingClientRect();
+                    const outsideLeft = first && e.clientX < first.left;
+                    const outsideRight = last && e.clientX > last.right;
+                    if (outsideLeft || outsideRight) {
+                      closeViewer();
+                    }
                   }}
                   class="flex max-h-[calc(100vh-4.5rem)] w-full items-center gap-4 overflow-x-auto overflow-y-hidden px-[14vw]"
                 >
@@ -789,8 +801,10 @@ export function Viewer(props: ViewerProps) {
                   );
                   void toggleBookmark(artwork());
                 }}
-                class="absolute bottom-4 left-4 z-20 flex h-10 w-10 items-center justify-center rounded-full border shadow-lg transition-colors"
+                class="absolute right-4 z-20 flex h-10 w-10 items-center justify-center rounded-full border shadow-lg transition-colors"
                 classList={{
+                  "bottom-4": viewerQueue().length === 0,
+                  "bottom-24": viewerQueue().length > 0,
                   "animate-heart-pop": heartPopping(),
                   "border-rose-400/60 bg-rose-500 text-white":
                     artwork().is_bookmarked,
