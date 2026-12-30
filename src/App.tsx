@@ -4,6 +4,7 @@ import { Dropdown } from "./components/Dropdown";
 import { SettingsModal } from "./components/SettingsModal";
 import { StartupSplash } from "./components/StartupSplash";
 import { TagBuilder } from "./components/TagBuilder";
+import iconUrl from "../assets/icon.svg";
 import { Viewer } from "./components/Viewer";
 import { VirtualGrid } from "./components/VirtualGrid";
 import { authStatus, refreshAuthStatus } from "./stores/auth";
@@ -99,9 +100,12 @@ export function App() {
       <header class="shrink-0 border-b border-neutral-800/80 bg-neutral-950/95 px-4 py-3 space-y-2.5">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex flex-wrap items-center gap-3">
-            <h1 class="flex items-center justify-center px-1 text-base font-bold tracking-tight text-white select-none">
-              fpixiv
-            </h1>
+            <div class="flex items-center justify-center gap-2 px-1 select-none">
+              <img src={iconUrl} alt="fpixiv" class="h-6 w-6 rounded-md" />
+              <h1 class="text-base font-bold tracking-tight text-white">
+                fpixiv
+              </h1>
+            </div>
 
             <nav class="flex items-center gap-1 rounded-lg bg-neutral-900 p-1 border border-neutral-800">
               <For each={FEED_TABS}>

@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/logo-light.svg">
+    <img src="assets/logo-dark.svg" alt="fpixiv" width="420">
+  </picture>
+</p>
+
 # f(ast) pixiv (`fpixiv`)
 
 A fast, lightweight desktop Pixiv artwork viewer built with **Tauri v2**, **Rust**, and **SolidJS**.
