@@ -239,6 +239,36 @@ createEffect(() => {
   filterTimer = setTimeout(runFilter, 180);
 });
 
+let autoPaginateCount = 0;
+
+createEffect(() => {
+  queryText();
+  localFilters();
+  sortMode();
+  blacklistedTags();
+  autoPaginateCount = 0;
+});
+
+// If local filters (e.g. Hide AI) hide almost everything on the current page,
+// auto-fetch up to 4 more pages so filtered searches don't get stuck at 0 results.
+createEffect(() => {
+  const count = filteredArtworks().length;
+  const rawCount = rawArtworks().length;
+  const offset = nextOffset();
+  if (
+    rawCount > 0 &&
+    count < 12 &&
+    offset &&
+    !feedLoading() &&
+    !feedLoadingMore() &&
+    feedMode() !== "history" &&
+    autoPaginateCount < 4
+  ) {
+    autoPaginateCount += 1;
+    void loadMoreFeed();
+  }
+});
+
 async function fetchPage(offset: string | null): Promise<PaginatedArtworks> {
   const mode = feedMode();
   if (mode === "recommended") {
@@ -402,9 +432,15 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
     }
   }
 
+  autoPaginateCount = 0;
   setFeedLoading(true);
   setFeedForceRefreshing(forceRefresh);
   setFeedError(null);
+  if (forceRefresh) {
+    setRawArtworks([]);
+    setFilteredArtworks([]);
+    setNextOffset(null);
+  }
   try {
     const page = await fetchPage(null);
     if (reqId !== activeFeedReqId) return;

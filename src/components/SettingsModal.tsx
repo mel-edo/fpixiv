@@ -30,6 +30,7 @@ export function SettingsModal(props: SettingsModalProps) {
   const [statusMsg, setStatusMsg] = createSignal<string | null>(null);
   const [newBlacklistTag, setNewBlacklistTag] = createSignal("");
   const [tagSuggestions, setTagSuggestions] = createSignal<Tag[]>([]);
+  const [relatedSuggestions, setRelatedSuggestions] = createSignal<Tag[]>([]);
   const [suggestionIdx, setSuggestionIdx] = createSignal(-1);
   const [suggestionsOpen, setSuggestionsOpen] = createSignal(false);
   const [showNerd, setShowNerd] = createSignal(false);
@@ -44,6 +45,7 @@ export function SettingsModal(props: SettingsModalProps) {
     const hasNonAscii = /[^\x00-\x7F]/.test(raw);
     if (!props.open || !raw || (!hasNonAscii && raw.length < 2)) {
       setTagSuggestions([]);
+      setRelatedSuggestions([]);
       setSuggestionsOpen(false);
       return;
     }
@@ -52,15 +54,22 @@ export function SettingsModal(props: SettingsModalProps) {
     acTimer = setTimeout(() => {
       void (async () => {
         try {
-          const tags = await invoke<Tag[]>("autocomplete_tags", { word: raw });
+          const res = await invoke<{
+            autocomplete: Tag[];
+            related: Tag[];
+          }>("autocomplete_tags_smart", { word: raw });
           if (runId === acRunId) {
-            setTagSuggestions(tags.slice(0, 8));
+            const ac = res.autocomplete.slice(0, 8);
+            const rel = res.related.slice(0, 5);
+            setTagSuggestions(ac);
+            setRelatedSuggestions(rel);
             setSuggestionIdx(-1);
-            setSuggestionsOpen(tags.length > 0);
+            setSuggestionsOpen(ac.length > 0 || rel.length > 0);
           }
         } catch {
           if (runId === acRunId) {
             setTagSuggestions([]);
+            setRelatedSuggestions([]);
             setSuggestionsOpen(false);
           }
         }
@@ -128,6 +137,7 @@ export function SettingsModal(props: SettingsModalProps) {
     addBlacklistedTag(val);
     setNewBlacklistTag("");
     setTagSuggestions([]);
+    setRelatedSuggestions([]);
     setSuggestionsOpen(false);
   };
 
@@ -135,22 +145,28 @@ export function SettingsModal(props: SettingsModalProps) {
     addBlacklistedTag(tag.name);
     setNewBlacklistTag("");
     setTagSuggestions([]);
+    setRelatedSuggestions([]);
     setSuggestionsOpen(false);
   };
 
+  const allBlacklistSuggestions = () => [
+    ...tagSuggestions(),
+    ...relatedSuggestions(),
+  ];
+
   const handleBlacklistKeyDown = (e: KeyboardEvent) => {
-    if (!suggestionsOpen() || tagSuggestions().length === 0) return;
+    const all = allBlacklistSuggestions();
+    if (!suggestionsOpen() || all.length === 0) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setSuggestionIdx((i) => (i + 1) % tagSuggestions().length);
+      setSuggestionIdx((i) => (i + 1) % all.length);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setSuggestionIdx((i) =>
-        i <= 0 ? tagSuggestions().length - 1 : i - 1,
-      );
+      setSuggestionIdx((i) => (i <= 0 ? all.length - 1 : i - 1));
     } else if (e.key === "Enter" && suggestionIdx() >= 0) {
       e.preventDefault();
-      applyBlacklistSuggestion(tagSuggestions()[suggestionIdx()]);
+      const picked = all[suggestionIdx()];
+      if (picked) applyBlacklistSuggestion(picked);
     } else if (e.key === "Escape") {
       e.stopPropagation();
       setSuggestionsOpen(false);
@@ -237,8 +253,13 @@ export function SettingsModal(props: SettingsModalProps) {
                   class="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:border-sky-500 focus:outline-none"
                 />
 
-                <Show when={suggestionsOpen() && tagSuggestions().length > 0}>
-                  <div class="absolute left-0 right-0 top-full z-50 mt-1 max-h-48 overflow-y-auto rounded-lg border border-neutral-700 bg-neutral-900 shadow-2xl">
+                <Show
+                  when={
+                    suggestionsOpen() &&
+                    (tagSuggestions().length > 0 || relatedSuggestions().length > 0)
+                  }
+                >
+                  <div class="absolute left-0 right-0 top-full z-50 mt-1 max-h-56 overflow-y-auto rounded-lg border border-neutral-700 bg-neutral-900 shadow-2xl">
                     <For each={tagSuggestions()}>
                       {(tag, idx) => (
                         <button
@@ -266,6 +287,42 @@ export function SettingsModal(props: SettingsModalProps) {
                         </button>
                       )}
                     </For>
+                    <Show when={relatedSuggestions().length > 0}>
+                      <div class="border-t border-b border-neutral-800/70 px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
+                        Related
+                      </div>
+                      <For each={relatedSuggestions()}>
+                        {(rel, relIdx) => {
+                          const globalIdx = () =>
+                            tagSuggestions().length + relIdx();
+                          return (
+                            <button
+                              type="button"
+                              onMouseDown={(e) => {
+                                e.preventDefault();
+                                applyBlacklistSuggestion(rel);
+                              }}
+                              class="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs transition-colors"
+                              classList={{
+                                "bg-sky-500/20 text-white":
+                                  suggestionIdx() === globalIdx(),
+                                "text-neutral-200 hover:bg-neutral-800":
+                                  suggestionIdx() !== globalIdx(),
+                              }}
+                            >
+                              <span class="font-medium text-indigo-300">
+                                #{rel.name}
+                              </span>
+                              <Show when={rel.translated_name}>
+                                <span class="text-neutral-400">
+                                  {rel.translated_name}
+                                </span>
+                              </Show>
+                            </button>
+                          );
+                        }}
+                      </For>
+                    </Show>
                   </div>
                 </Show>
               </div>

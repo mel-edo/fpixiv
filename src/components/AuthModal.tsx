@@ -119,7 +119,7 @@ export function AuthModal(props: AuthModalProps) {
           </div>
 
           <p class="text-xs text-neutral-400 leading-relaxed">
-            Sign in inside your own browser—never enter your Pixiv password in
+            Sign in inside your own browser, never enter your Pixiv password in
             this app. Tokens are stored in your OS keychain via{" "}
             <code class="text-neutral-200 font-mono">keyring</code>.
           </p>
@@ -161,7 +161,7 @@ export function AuthModal(props: AuthModalProps) {
             <Show when={pkceStarted()}>
               <form onSubmit={handleCompletePkce} class="space-y-2 pt-1">
                 <p class="text-[11px] text-neutral-400 leading-relaxed">
-                  Finish signing in inside your browser—it will redirect back
+                  Finish signing in inside your browser and it will redirect back
                   automatically. If your browser doesn&apos;t redirect, paste the{" "}
                   <code class="text-neutral-300 font-mono">
                     pixiv://account/login?code=...

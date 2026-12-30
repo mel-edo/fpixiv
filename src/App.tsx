@@ -16,6 +16,7 @@ import { FeedLoader } from "./components/FpxLoader";
 import { SettingsModal } from "./components/SettingsModal";
 import { StartupSplash } from "./components/StartupSplash";
 import { TagBuilder } from "./components/TagBuilder";
+import { UpNextQueue } from "./components/UpNextQueue";
 import wordmarkUrl from "../assets/wordmark-dark.svg";
 import { Viewer } from "./components/Viewer";
 import { VirtualGrid } from "./components/VirtualGrid";
@@ -215,7 +216,7 @@ export function App() {
                 disabled={feedLoading()}
                 title={
                   pendingHomeFeed()
-                    ? "New artworks available — click to refresh (Ctrl+R)"
+                    ? "New artworks available, click to refresh (Ctrl+R)"
                     : "Reload Home feed (Ctrl+R)"
                 }
                 aria-label="Reload Home feed"
@@ -352,7 +353,7 @@ export function App() {
             class="absolute top-3 left-1/2 z-30 -translate-x-1/2 flex items-center gap-2 rounded-full border border-sky-500/40 bg-neutral-900/95 px-3.5 py-1.5 text-xs font-medium text-sky-200 shadow-xl backdrop-blur-md hover:border-sky-400 hover:bg-neutral-800 transition-all"
           >
             <span class="h-1.5 w-1.5 rounded-full bg-sky-400" />
-            <span>New artworks — Click to refresh</span>
+            <span>New artworks available, click to refresh</span>
           </button>
         </Show>
 
@@ -439,6 +440,9 @@ export function App() {
           onTagSearch={handleSearch}
         />
       </Show>
+
+      {/* Global Sticky Bottom-Right Up Next Queue */}
+      <UpNextQueue />
 
       <AuthModal open={authOpen()} onClose={() => setAuthOpen(false)} />
       <SettingsModal open={settingsOpen()} onClose={() => setSettingsOpen(false)} />
