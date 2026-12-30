@@ -469,8 +469,10 @@ function GridCard(props: GridCardProps) {
   const rect = () => props.slot.rect();
   const [decoded, setDecoded] = createSignal(decodedCardIds.has(artwork().id));
   const [showTags, setShowTags] = createSignal(false);
+  const [heartPopping, setHeartPopping] = createSignal(false);
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
   let tagTimer: ReturnType<typeof setTimeout> | undefined;
+  let heartPopTimer: ReturnType<typeof setTimeout> | undefined;
   let prefetchStarted = false;
 
   onMount(() => {
@@ -533,6 +535,7 @@ function GridCard(props: GridCardProps) {
   onCleanup(() => {
     if (import.meta.env.DEV) devCounters.unmounted += 1;
     clearHoverTimers();
+    if (heartPopTimer !== undefined) clearTimeout(heartPopTimer);
   });
 
   const r18Label = () => getR18Label(artwork());
@@ -666,10 +669,15 @@ function GridCard(props: GridCardProps) {
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
+                setHeartPopping(false);
+                requestAnimationFrame(() => setHeartPopping(true));
+                if (heartPopTimer !== undefined) clearTimeout(heartPopTimer);
+                heartPopTimer = setTimeout(() => setHeartPopping(false), 190);
                 props.onToggleBookmark?.(artwork());
               }}
               class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs leading-none transition-colors"
               classList={{
+                "animate-heart-pop": heartPopping(),
                 "bg-rose-500 text-white": artwork().is_bookmarked,
                 "bg-black/60 text-neutral-200 hover:bg-rose-500/80":
                   !artwork().is_bookmarked,
