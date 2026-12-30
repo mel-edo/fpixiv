@@ -31,6 +31,7 @@ interface TagBuilderProps {
 }
 
 const SEARCH_HISTORY_KEY = "fpixiv_search_history";
+const TAG_TRANSLATIONS_KEY = "fpixiv_tag_translations";
 
 function loadSearchHistory(): string[] {
   try {
@@ -42,6 +43,17 @@ function loadSearchHistory(): string[] {
       : [];
   } catch {
     return [];
+  }
+}
+
+function loadTagTranslations(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(TAG_TRANSLATIONS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
   }
 }
 
@@ -61,6 +73,55 @@ export function TagBuilder(props: TagBuilderProps) {
   const [recentSearches, setRecentSearches] = createSignal<string[]>(
     loadSearchHistory(),
   );
+  const [tagTranslations, setTagTranslations] = createSignal<
+    Record<string, string>
+  >(loadTagTranslations());
+
+  const recordTagTranslation = (name: string, translated?: string | null) => {
+    const tr = translated?.trim();
+    if (!tr || tr.toLowerCase() === name.toLowerCase()) return;
+    setTagTranslations((prev) => {
+      if (prev[name] === tr) return prev;
+      const entries = Object.entries(prev).slice(-199);
+      const next = Object.fromEntries([...entries, [name, tr]]);
+      try {
+        localStorage.setItem(TAG_TRANSLATIONS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const translateRecentTerm = (term: string): string | null => {
+    if (!/[^\x00-\x7F]/.test(term)) return null;
+    const dict = tagTranslations();
+    const tokens = term
+      .split(/\s+/)
+      .map((t) => t.replace(/^[(-]+|[)]+$/g, "").replace(/^"|"$/g, ""))
+      .filter((t) => /[^\x00-\x7F]/.test(t));
+    if (tokens.length === 0) return null;
+
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const tok of tokens) {
+      let tr = dict[tok];
+      if (!tr) {
+        for (const art of rawArtworks()) {
+          const found = art.tags.find((t) => t.name === tok && t.translated_name);
+          if (found?.translated_name) {
+            tr = found.translated_name;
+            break;
+          }
+        }
+      }
+      if (tr && !seen.has(tr)) {
+        seen.add(tr);
+        out.push(tr);
+      }
+    }
+    return out.length > 0 ? out.join(", ") : null;
+  };
 
   const recordSearchHistory = (q: string) => {
     const trimmed = q.trim();
@@ -232,6 +293,7 @@ export function TagBuilder(props: TagBuilderProps) {
   });
 
   const applySuggestion = (tag: Tag) => {
+    recordTagTranslation(tag.name, tag.translated_name);
     const raw = queryText();
     const formatted = tag.name.includes(" ") ? `"${tag.name}"` : tag.name;
     const replaced = raw.replace(
@@ -550,9 +612,16 @@ export function TagBuilder(props: TagBuilderProps) {
                           e.preventDefault();
                           applyRecentSearch(term);
                         }}
-                        class="flex-1 truncate text-left font-mono"
+                        class="flex flex-1 min-w-0 items-center justify-between gap-3 text-left"
                       >
-                        {term}
+                        <span class="truncate font-mono">{term}</span>
+                        <Show when={translateRecentTerm(term)}>
+                          {(tr) => (
+                            <span class="shrink-0 truncate max-w-[45%] text-neutral-400">
+                              {tr()}
+                            </span>
+                          )}
+                        </Show>
                       </button>
                       <button
                         type="button"
