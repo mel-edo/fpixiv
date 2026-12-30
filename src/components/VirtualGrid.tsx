@@ -680,7 +680,7 @@ function GridCard(props: GridCardProps) {
                 "animate-heart-pop": heartPopping(),
                 "border-rose-400/60 bg-rose-500 text-white shadow-sm":
                   artwork().is_bookmarked,
-                "border-white/15 bg-black/60 text-neutral-200 backdrop-blur-sm hover:border-rose-400/50 hover:bg-rose-500/80 hover:text-white":
+                "border-white/15 bg-black/70 text-neutral-200 hover:border-rose-400/50 hover:bg-rose-500/80 hover:text-white":
                   !artwork().is_bookmarked,
               }}
               title={artwork().is_bookmarked ? "Remove bookmark" : "Bookmark"}
