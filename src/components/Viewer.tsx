@@ -157,6 +157,7 @@ export function Viewer(props: ViewerProps) {
   });
 
   let lastCenteredId: number | null = null;
+  let wasHorizontalMounted = false;
 
   // Scroll back to top when opening a new artwork (e.g. from Related Artworks)
   createEffect(() => {
@@ -166,12 +167,15 @@ export function Viewer(props: ViewerProps) {
     }
   });
 
-  // Center the active slide in horizontal multi-page mode (instant on artwork change, smooth on page change)
+  // Center the active slide in horizontal multi-page mode (instant on artwork change or zoom-out remount, smooth on page change)
   createEffect(() => {
     const art = artwork();
     const page = currentPage();
     const mode = viewMode();
+    const horizontalActive = mode === "single" && art.page_count > 1 && scale() <= 1;
     const isNewArtwork = art.id !== lastCenteredId;
+    const justMounted = horizontalActive && !wasHorizontalMounted;
+    wasHorizontalMounted = horizontalActive;
     if (isNewArtwork) {
       lastCenteredId = art.id;
       if (hScrollTimer !== undefined) {
@@ -183,7 +187,8 @@ export function Viewer(props: ViewerProps) {
         hScrollRef.scrollLeft = 0;
       }
     }
-    if (hScrollRef && !syncingFromScroll && mode === "single" && art.page_count > 1) {
+    if (hScrollRef && !syncingFromScroll && horizontalActive) {
+      const instant = isNewArtwork || justMounted;
       const centerSlide = () => {
         if (!hScrollRef) return;
         const targetSlide = slideRefs[page];
@@ -195,7 +200,7 @@ export function Viewer(props: ViewerProps) {
             hScrollRef.clientWidth / 2,
         );
         programmaticScrollUntil = performance.now() + 500;
-        if (isNewArtwork) {
+        if (instant) {
           hScrollRef.scrollLeft = targetLeft;
         } else {
           hScrollRef.scrollTo({
@@ -204,7 +209,7 @@ export function Viewer(props: ViewerProps) {
           });
         }
       };
-      if (isNewArtwork) {
+      if (instant) {
         requestAnimationFrame(centerSlide);
       } else {
         centerSlide();
