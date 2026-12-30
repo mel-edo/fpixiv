@@ -105,7 +105,8 @@ impl PrefetchManager {
 
     pub fn set_concurrency(&self, concurrency: usize) {
         let clamped = concurrency.clamp(2, 8);
-        self.concurrency.store(clamped as u64, AtomicOrdering::Relaxed);
+        self.concurrency
+            .store(clamped as u64, AtomicOrdering::Relaxed);
         *self.semaphore.write().expect("semaphore rwlock poisoned") =
             Arc::new(Semaphore::new(clamped));
     }
@@ -302,7 +303,11 @@ impl PrefetchManager {
                             heap.push(PrefetchTask {
                                 priority: prio,
                                 seq,
-                                key: CacheKey::new(illust_id, target_idx as u32, SizeTier::Original),
+                                key: CacheKey::new(
+                                    illust_id,
+                                    target_idx as u32,
+                                    SizeTier::Original,
+                                ),
                                 url: page_urls.original.clone(),
                                 cancel: post_token.clone(),
                             });
@@ -576,7 +581,13 @@ mod tests {
 
         // Jump to page 4: page 0 is outside 4 ± 2 so it must be cancelled; page 2 is inside 4 ± 2.
         mgr.prefetch_post_window(100, &pages, 4, SizeTier::Large);
-        assert!(tok0.is_cancelled(), "page 0 left ±2 window and must be cancelled");
-        assert!(!tok2.is_cancelled(), "page 2 is within ±2 window and must stay active");
+        assert!(
+            tok0.is_cancelled(),
+            "page 0 left ±2 window and must be cancelled"
+        );
+        assert!(
+            !tok2.is_cancelled(),
+            "page 2 is within ±2 window and must stay active"
+        );
     }
 }
