@@ -68,11 +68,11 @@
 
 ## 5. Spec updates (`spec_sheet.md` to match the code)
 
-- [ ] Default prefetch concurrency is **4** (spec says 6).
-- [ ] The all-pages window applies up to **20** pages (spec says 30).
-- [ ] Hover intent is **90 ms** (spec says 50 ms).
-- [ ] P1 is `n+1`, `n+2`, `n-1` (spec also includes `n+3`).
-- [ ] For longer works, P2 is `n+3` to `n+6` (spec says `n+4` to `n+10`).
+- [x] Default prefetch concurrency is **4** (spec says 6).
+- [x] The all-pages window applies up to **20** pages (spec says 30).
+- [x] Hover intent is **90 ms** (spec says 50 ms).
+- [x] P1 is `n+1`, `n+2`, `n-1` (spec also includes `n+3`).
+- [x] For longer works, P2 is `n+3` to `n+6` (spec says `n+4` to `n+10`).
 
 ## 6. Deferred or dropped
 

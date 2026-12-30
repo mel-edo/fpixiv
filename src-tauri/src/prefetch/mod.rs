@@ -10,7 +10,7 @@ use tracing::debug;
 use crate::models::{CacheKey, PageUrls, SizeTier};
 use crate::proxy::ImageProxy;
 
-pub const DEFAULT_PREFETCH_CONCURRENCY: usize = 6;
+pub const DEFAULT_PREFETCH_CONCURRENCY: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Priority {
@@ -428,10 +428,10 @@ impl PrefetchManager {
     }
 }
 
-/// Computes `(page_index, Priority)` pairs according to Section 3.4 of `spec_sheet.md`:
+/// Computes `(page_index, Priority)` pairs:
 /// - `P0`: `current`
-/// - `P1`: `current + 1`, `current + 2`, `current + 3`, `current - 1`
-/// - `P2`: `current + 4 ..= current + 10` (or all remaining pages when `total_pages <= 30`)
+/// - `P1`: `current + 1`, `current + 2`, `current - 1`
+/// - `P2`: `current + 3 ..= current + 6` (or all remaining pages when `total_pages <= 20`)
 pub fn build_window_plan(total_pages: usize, current: usize) -> Vec<(usize, Priority)> {
     if total_pages == 0 || current >= total_pages {
         return Vec::new();
@@ -450,20 +450,19 @@ pub fn build_window_plan(total_pages: usize, current: usize) -> Vec<(usize, Prio
     push(current, Priority::P0);
     push(current + 1, Priority::P1);
     push(current + 2, Priority::P1);
-    push(current + 3, Priority::P1);
     if current > 0 {
         push(current - 1, Priority::P1);
     }
 
-    if total_pages <= 30 {
-        for idx in (current + 4)..total_pages {
+    if total_pages <= 20 {
+        for idx in (current + 3)..total_pages {
             push(idx, Priority::P2);
         }
         for idx in 0..current {
             push(idx, Priority::P2);
         }
     } else {
-        for idx in (current + 4)..=(current + 10) {
+        for idx in (current + 3)..=(current + 6) {
             push(idx, Priority::P2);
         }
     }
@@ -477,22 +476,18 @@ mod tests {
 
     #[test]
     fn window_plan_for_large_post_prioritizes_correctly() {
-        let plan = build_window_plan(40, 5);
+        let plan = build_window_plan(30, 5);
         assert_eq!(plan[0], (5, Priority::P0));
         assert_eq!(plan[1], (6, Priority::P1));
         assert_eq!(plan[2], (7, Priority::P1));
-        assert_eq!(plan[3], (8, Priority::P1));
-        assert_eq!(plan[4], (4, Priority::P1));
+        assert_eq!(plan[3], (4, Priority::P1));
         assert_eq!(
-            &plan[5..],
+            &plan[4..],
             &[
+                (8, Priority::P2),
                 (9, Priority::P2),
                 (10, Priority::P2),
                 (11, Priority::P2),
-                (12, Priority::P2),
-                (13, Priority::P2),
-                (14, Priority::P2),
-                (15, Priority::P2),
             ]
         );
     }

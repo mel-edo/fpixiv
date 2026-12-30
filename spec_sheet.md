@@ -50,12 +50,13 @@ Pixiv's CDN (`i.pximg.net`) returns `403 Forbidden` without `Referer: https://ww
 ### 3.4 Windowed Multi-Image Prefetcher (`src-tauri/src/prefetch/mod.rs`)
 - **Priority Tiers (`BinaryHeap`):**
   - `P0`: Current visible page (`n`).
-  - `P1`: `n+1`, `n+2`, `n+3`, and `n-1`.
-  - `P2`: `n+4..n+10` (or all remaining pages when `page_count <= 30`), plus `Original` quality for current page `n` when viewing `Large`.
-  - `P3`: `Original` quality for `n+1`, neighbor artworks (`idx+1..idx+3`, `idx-1`), hover-intent `Large` preloads (`50ms` hover), related thumbnails, and next-page feed thumbnails (20 items).
+  - `Hover`: Predictive hover preload (`n..n+2` `Large`, `90ms` intent, cancelled on leave/blur).
+  - `P1`: `n+1`, `n+2`, and `n-1` (pages leaving `n ± 2` are cancelled).
+  - `P2`: `n+3..n+6` (or all remaining pages when `page_count <= 20`), plus `Original` quality for current page `n` when viewing `Large`.
+  - `P3`: `Original` quality for `n+1`, neighbor artworks (`idx+1..idx+3`, `idx-1`), related thumbnails, and next-page feed thumbnails (20 items).
 - **Concurrency & Cancellation:**
-  - `tokio::sync::Semaphore` defaults to `6` concurrent streams (configurable `2–8` in Nerd Settings).
-  - Jumping pages or closing the viewer immediately cancels the active `CancellationToken` for stale `P0–P2` tasks and emits `"prefetch-progress"` Tauri events to update `PrefetchBar.tsx`.
+  - `tokio::sync::Semaphore` defaults to `4` concurrent streams (configurable `2–8` in Nerd Settings), acquired *before* popping the heap.
+  - Jumping pages or closing the viewer immediately cancels the active `CancellationToken` for stale tasks and emits `"prefetch-progress"` Tauri events to update `PrefetchBar.tsx`.
 
 ---
 
@@ -92,7 +93,7 @@ Built directly on the shared `reqwest::Client` (`app-api.pixiv.net`):
 - **Search & Tag Builder (`TagBuilder.tsx`):** Cross-lingual autocomplete dropdown, recent search history (`localStorage`), `Latest`/`Popular`/`Oldest` dark `Dropdown`, collapsible local filter bar, and saved presets. Debounced (`180ms`) local filtering prevents keystroke flicker.
 - **Virtualized Masonry (`VirtualGrid.tsx`):**
   - `500px` vertical spatial buckets for `O(1)` viewport slicing, `240px` quantized scroll buckets, `1400px` overscan, and `BoundedSet<number>(500)` decode cache.
-  - Pre-reserved aspect-ratio boxes (zero CLS), `50ms` hover-intent `Large` preload, top-right `R-18`/`R-18G`/`AI`/`{N}P` badges, circular bookmark heart, and smooth `280ms`-delayed animated bottom-third tag strip.
+  - Pre-reserved aspect-ratio boxes (zero CLS), `90ms` hover-intent `Large` preload, top-right `R-18`/`R-18G`/`AI`/`{N}P` badges, circular bookmark heart, and smooth `280ms`-delayed animated bottom-third tag strip.
 - **Elevated Lightbox Viewer (`Viewer.tsx`, `PrefetchBar.tsx`, `RelatedPanel.tsx`, `CommentsDrawer.tsx`):**
   - Opens with a `180ms` `viewer-enter` animation over a blurred backdrop (`bg-black/80 backdrop-blur-md`). Clicking above/below the image (not the gaps between side-by-side pages) or pressing `Esc` closes the viewer and restores the exact feed scroll position.
   - **Side-by-Side Horizontal Multi-Page Strip:** Adjacent pages sit side-by-side (`gap-4`) with click-to-focus, debounced horizontal scroll sync, `5`-page DOM windowing (`currentPage ± 2`) to minimize WebKitGTK bitmap RAM, plus Strip mode toggle.
