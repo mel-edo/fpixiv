@@ -91,6 +91,7 @@ export function TagBuilder(props: TagBuilderProps) {
   };
 
   let inputRef: HTMLInputElement | undefined;
+  let filtersRef: HTMLDivElement | undefined;
   let optionRefs: (HTMLButtonElement | undefined)[] = [];
   let acTimer: ReturnType<typeof setTimeout> | undefined;
   let liveSearchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -116,9 +117,21 @@ export function TagBuilder(props: TagBuilderProps) {
         inputRef?.focus();
       }
     };
+    const onAnyScroll = (e: Event) => {
+      if (!showFilters()) return;
+      if (filtersRef && e.target instanceof Node && filtersRef.contains(e.target)) {
+        return;
+      }
+      setShowFilters(false);
+    };
     window.addEventListener("keydown", onGlobalKeyDown);
+    window.addEventListener("scroll", onAnyScroll, {
+      passive: true,
+      capture: true,
+    });
     onCleanup(() => {
       window.removeEventListener("keydown", onGlobalKeyDown);
+      window.removeEventListener("scroll", onAnyScroll, { capture: true });
       if (liveSearchTimer !== undefined) clearTimeout(liveSearchTimer);
     });
   });
@@ -243,6 +256,16 @@ export function TagBuilder(props: TagBuilderProps) {
   const allDropdownTags = () => [...suggestions(), ...relatedTags()];
 
   const handleInputKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (dropdownOpen()) {
+        setDropdownOpen(false);
+      } else {
+        setFocused(false);
+        inputRef?.blur();
+      }
+      return;
+    }
     const all = allDropdownTags();
     if (!dropdownOpen() || all.length === 0) return;
     if (e.key === "ArrowDown") {
@@ -255,8 +278,6 @@ export function TagBuilder(props: TagBuilderProps) {
       e.preventDefault();
       const picked = all[activeIdx()];
       if (picked) applySuggestion(picked);
-    } else if (e.key === "Escape") {
-      setDropdownOpen(false);
     }
   };
 
@@ -347,7 +368,7 @@ export function TagBuilder(props: TagBuilderProps) {
             when={queryText().length > 0}
             fallback={
               <Show when={!focused()}>
-                <kbd class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-neutral-800 bg-neutral-950 px-1.5 py-0.5 font-mono text-[10px] text-neutral-500">
+                <kbd class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-neutral-700 bg-neutral-800/90 px-2 py-0.5 font-mono text-[11px] font-medium text-neutral-300">
                   /
                 </kbd>
               </Show>
@@ -562,8 +583,16 @@ export function TagBuilder(props: TagBuilderProps) {
         </div>
       </Show>
 
-      <Show when={showFilters()}>
-        <div class="rounded-xl border border-neutral-800 bg-neutral-900/90 p-3 space-y-3 text-xs">
+      <div
+        ref={filtersRef}
+        class="grid transition-[grid-template-rows,opacity] duration-150 ease-out motion-reduce:transition-none"
+        classList={{
+          "grid-rows-[1fr] opacity-100": showFilters(),
+          "grid-rows-[0fr] opacity-0 pointer-events-none": !showFilters(),
+        }}
+      >
+        <div classList={{ "overflow-hidden": !showFilters() }}>
+          <div class="rounded-xl border border-neutral-800 bg-neutral-900/90 p-3 space-y-3 text-xs">
           <div class="flex flex-wrap items-center gap-4">
             <label class="inline-flex items-center gap-1.5 text-neutral-300 cursor-pointer">
               <input
@@ -678,8 +707,9 @@ export function TagBuilder(props: TagBuilderProps) {
               </button>
             </Show>
           </div>
+          </div>
         </div>
-      </Show>
+      </div>
     </div>
   );
 }

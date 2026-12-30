@@ -326,6 +326,15 @@ export function Viewer(props: ViewerProps) {
           goNext();
           break;
         }
+        case "ArrowUp":
+        case "ArrowDown": {
+          e.preventDefault();
+          scrollRef?.scrollBy({
+            top: e.key === "ArrowDown" ? 180 : -180,
+            behavior: "smooth",
+          });
+          break;
+        }
         case " ":
           e.preventDefault();
           toggleFitZoom();

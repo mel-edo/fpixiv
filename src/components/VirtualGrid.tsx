@@ -61,7 +61,7 @@ export function VirtualGrid(props: VirtualGridProps) {
 
   let rafId: number | null = null;
   let mountDrainRafId: number | null = null;
-  let loadMoreTriggeredForCount = -1;
+  let lastLoadMoreAt = 0;
   let scrollingUntil = 0;
   const isScrolling = () => performance.now() < scrollingUntil;
   const slotMap = new Map<number, CardSlot>();
@@ -264,6 +264,13 @@ export function VirtualGrid(props: VirtualGridProps) {
     return out;
   });
 
+  const triggerLoadMore = () => {
+    const now = performance.now();
+    if (props.loadingMore || now - lastLoadMoreAt < 350) return;
+    lastLoadMoreAt = now;
+    props.onLoadMore();
+  };
+
   // If filtered results fit inside the viewport with no scrollbar, trigger load-more automatically.
   createEffect(() => {
     const total = layout().totalHeight;
@@ -274,11 +281,9 @@ export function VirtualGrid(props: VirtualGridProps) {
       total > 0 &&
       vh > 0 &&
       total <= vh * 1.15 &&
-      !props.loadingMore &&
-      loadMoreTriggeredForCount !== count
+      !props.loadingMore
     ) {
-      loadMoreTriggeredForCount = count;
-      props.onLoadMore();
+      triggerLoadMore();
     }
   });
 
@@ -300,13 +305,8 @@ export function VirtualGrid(props: VirtualGridProps) {
 
       const total = layout().totalHeight;
       const vh = activeScroller.clientHeight;
-      if (
-        total > 0 &&
-        st + vh >= total * 0.75 &&
-        loadMoreTriggeredForCount !== props.artworks.length
-      ) {
-        loadMoreTriggeredForCount = props.artworks.length;
-        props.onLoadMore();
+      if (total > 0 && st + vh >= total * 0.75) {
+        triggerLoadMore();
       }
     });
   };
