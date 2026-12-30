@@ -661,99 +661,102 @@ export function Viewer(props: ViewerProps) {
                   </Show>
                 }
               >
-                {/* Horizontal side-by-side multi-page strip: hugging image height so above/below clicks close viewer, while gaps between images do not */}
-                <div
-                  ref={hScrollRef}
-                  onScroll={() => {
-                    if (!hScrollRef || performance.now() < programmaticScrollUntil) {
-                      return;
-                    }
-                    if (hScrollTimer !== undefined) clearTimeout(hScrollTimer);
-                    hScrollTimer = setTimeout(() => {
-                      if (!hScrollRef || performance.now() < programmaticScrollUntil) {
-                        return;
-                      }
-                      const center =
-                        hScrollRef.scrollLeft + hScrollRef.clientWidth / 2;
-                      let closestIdx = currentPage();
-                      let bestDist = Infinity;
-                      for (let i = 0; i < slideRefs.length; i++) {
-                        const el = slideRefs[i];
-                        if (!el) continue;
-                        const elCenter = el.offsetLeft + el.offsetWidth / 2;
-                        const dist = Math.abs(elCenter - center);
-                        if (dist < bestDist) {
-                          bestDist = dist;
-                          closestIdx = i;
+                {/* Horizontal side-by-side multi-page strip: keyed by artwork id so scrollLeft & slideRefs start fresh */}
+                <Show when={artwork().id} keyed>
+                  <div
+                    ref={hScrollRef}
+                      onScroll={() => {
+                        if (!hScrollRef || performance.now() < programmaticScrollUntil) {
+                          return;
                         }
-                      }
-                      if (closestIdx !== currentPage()) {
-                        syncingFromScroll = true;
-                        setCurrentPage(closestIdx);
-                        requestAnimationFrame(() => {
-                          syncingFromScroll = false;
-                        });
-                      }
-                    }, 120);
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (e.target !== e.currentTarget) return;
-                    const first = slideRefs[0]?.getBoundingClientRect();
-                    const last =
-                      slideRefs[artwork().pages.length - 1]?.getBoundingClientRect();
-                    const outsideLeft = first && e.clientX < first.left;
-                    const outsideRight = last && e.clientX > last.right;
-                    if (outsideLeft || outsideRight) {
-                      closeViewer();
-                    }
-                  }}
-                  class="flex max-h-[calc(100vh-10.5rem)] w-full items-center gap-4 overflow-x-auto overflow-y-hidden px-[50%]"
-                >
-                  <For each={artwork().pages}>
-                    {(pageUrls, idx) => {
-                      const ratio = () =>
-                        artwork().width / Math.max(1, artwork().height);
-                      return (
-                        <div
-                          ref={(el) => {
-                            slideRefs[idx()] = el;
-                          }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (idx() !== currentPage()) {
-                              setCurrentPage(idx());
+                        if (hScrollTimer !== undefined) clearTimeout(hScrollTimer);
+                        hScrollTimer = setTimeout(() => {
+                          if (!hScrollRef || performance.now() < programmaticScrollUntil) {
+                            return;
+                          }
+                          const center =
+                            hScrollRef.scrollLeft + hScrollRef.clientWidth / 2;
+                          let closestIdx = currentPage();
+                          let bestDist = Infinity;
+                          const pageCount = artwork().pages.length;
+                          for (let i = 0; i < pageCount; i++) {
+                            const el = slideRefs[i];
+                            if (!el) continue;
+                            const elCenter = el.offsetLeft + el.offsetWidth / 2;
+                            const dist = Math.abs(elCenter - center);
+                            if (dist < bestDist) {
+                              bestDist = dist;
+                              closestIdx = i;
                             }
-                          }}
-                          class="flex shrink-0 items-center justify-center overflow-hidden rounded border border-neutral-800/60 bg-neutral-900/70"
-                          classList={{
-                            "cursor-pointer": idx() !== currentPage(),
-                          }}
-                          style={{
-                            width: `min(78vw, calc((100vh - 10.5rem) * ${ratio()}))`,
-                            height: `min(calc(100vh - 10.5rem), calc(78vw / ${ratio()}))`,
-                          }}
-                        >
-                          <Show
-                            when={Math.abs(idx() - currentPage()) <= 3}
-                            fallback={
-                              <div class="h-full w-full bg-neutral-900/70" />
-                            }
-                          >
-                            <ProgressiveImage
-                              illustId={artwork().id}
-                              page={idx()}
-                              urls={pageUrls}
-                              targetTier={viewerQuality()}
-                              alt={`${artwork().title} p${idx() + 1}`}
-                              class="h-full w-full object-contain select-none rounded"
-                            />
-                          </Show>
-                        </div>
-                      );
-                    }}
-                  </For>
-                </div>
+                          }
+                          if (closestIdx !== currentPage()) {
+                            syncingFromScroll = true;
+                            setCurrentPage(closestIdx);
+                            requestAnimationFrame(() => {
+                              syncingFromScroll = false;
+                            });
+                          }
+                        }, 120);
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (e.target !== e.currentTarget) return;
+                        const first = slideRefs[0]?.getBoundingClientRect();
+                        const last =
+                          slideRefs[artwork().pages.length - 1]?.getBoundingClientRect();
+                        const outsideLeft = first && e.clientX < first.left;
+                        const outsideRight = last && e.clientX > last.right;
+                        if (outsideLeft || outsideRight) {
+                          closeViewer();
+                        }
+                      }}
+                      class="flex max-h-[calc(100vh-10.5rem)] w-full items-center gap-4 overflow-x-auto overflow-y-hidden px-[50%]"
+                    >
+                      <For each={artwork().pages}>
+                        {(pageUrls, idx) => {
+                          const ratio = () =>
+                            artwork().width / Math.max(1, artwork().height);
+                          return (
+                            <div
+                              ref={(el) => {
+                                slideRefs[idx()] = el;
+                              }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (idx() !== currentPage()) {
+                                  setCurrentPage(idx());
+                                }
+                              }}
+                              class="flex shrink-0 items-center justify-center overflow-hidden rounded border border-neutral-800/60 bg-neutral-900/70"
+                              classList={{
+                                "cursor-pointer": idx() !== currentPage(),
+                              }}
+                              style={{
+                                width: `min(78vw, calc((100vh - 10.5rem) * ${ratio()}))`,
+                                height: `min(calc(100vh - 10.5rem), calc(78vw / ${ratio()}))`,
+                              }}
+                            >
+                              <Show
+                                when={Math.abs(idx() - currentPage()) <= 3}
+                                fallback={
+                                  <div class="h-full w-full bg-neutral-900/70" />
+                                }
+                              >
+                                <ProgressiveImage
+                                  illustId={artwork().id}
+                                  page={idx()}
+                                  urls={pageUrls}
+                                  targetTier={viewerQuality()}
+                                  alt={`${artwork().title} p${idx() + 1}`}
+                                  class="h-full w-full object-contain select-none rounded"
+                                />
+                              </Show>
+                            </div>
+                          );
+                        }}
+                      </For>
+                    </div>
+                </Show>
               </Show>
 
               {/* Left / Right mouse navigation buttons */}
