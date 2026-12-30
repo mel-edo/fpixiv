@@ -9,6 +9,7 @@ import {
   historyRange,
 } from "./history";
 import { buildPximgUrl } from "../utils/pximg";
+import { decodedCardIds } from "../utils/lruSet";
 
 export type FeedMode =
   | "recommended"
@@ -44,6 +45,7 @@ const [filteredArtworks, setFilteredArtworks] = createSignal<Artwork[]>([]);
 const [nextOffset, setNextOffset] = createSignal<string | null>(null);
 const [feedLoading, setFeedLoading] = createSignal(false);
 const [initialImagesReady, setInitialImagesReady] = createSignal(false);
+const [preloadProgress, setPreloadProgress] = createSignal(0);
 const [feedLoadingMore, setFeedLoadingMore] = createSignal(false);
 const [feedError, setFeedError] = createSignal<string | null>(null);
 
@@ -200,12 +202,25 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
     setCachedFeed(key, { items: page.items, nextOffset: page.next_offset });
 
     if (!initialImagesReady()) {
+      const batch = page.items.slice(0, 16);
+      const total = Math.max(1, batch.length);
+      let doneCount = 0;
+      setPreloadProgress(0.35);
+
+      const bump = () => {
+        doneCount += 1;
+        setPreloadProgress(0.35 + (doneCount / total) * 0.65);
+      };
+
       const preload = Promise.all(
-        page.items.slice(0, 10).map(
+        batch.map(
           (art) =>
             new Promise<void>((resolve) => {
               const p0 = art.pages[0];
-              if (!p0) return resolve();
+              if (!p0) {
+                bump();
+                return resolve();
+              }
               const img = new Image();
               img.src = buildPximgUrl(
                 art.id,
@@ -213,23 +228,33 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
                 "medium",
                 p0.medium || p0.square_medium,
               );
+              const finish = () => {
+                decodedCardIds.add(art.id);
+                bump();
+                resolve();
+              };
               img.onload = () => {
                 if (typeof img.decode === "function") {
-                  img.decode().then(() => resolve()).catch(() => resolve());
+                  img.decode().then(finish).catch(finish);
                 } else {
-                  resolve();
+                  finish();
                 }
               };
-              img.onerror = () => resolve();
+              img.onerror = () => {
+                bump();
+                resolve();
+              };
             }),
         ),
       );
-      const timeout = new Promise<void>((r) => setTimeout(r, 1500));
+      const timeout = new Promise<void>((r) => setTimeout(r, 2200));
       await Promise.race([preload, timeout]);
+      setPreloadProgress(1);
       setInitialImagesReady(true);
     }
   } catch (err) {
     setFeedError(String(err));
+    setPreloadProgress(1);
     setInitialImagesReady(true);
   } finally {
     setFeedLoading(false);
@@ -327,6 +352,7 @@ export {
   nextOffset,
   feedLoading,
   initialImagesReady,
+  preloadProgress,
   feedLoadingMore,
   feedError,
 };

@@ -18,6 +18,7 @@ import {
   initialImagesReady,
   loadFeed,
   loadMoreFeed,
+  preloadProgress,
   rankingMode,
   rawArtworks,
   setRankingMode,
@@ -283,7 +284,12 @@ export function App() {
 
       <AuthModal open={authOpen()} onClose={() => setAuthOpen(false)} />
       <SettingsModal open={settingsOpen()} onClose={() => setSettingsOpen(false)} />
-      <StartupSplash ready={splashReady()} />
+      <StartupSplash
+        ready={splashReady()}
+        progress={
+          authStatus().has_refresh_token ? preloadProgress() : bootChecked() ? 1 : 0.3
+        }
+      />
     </div>
   );
 }

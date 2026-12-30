@@ -2,40 +2,49 @@ import { Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 
 interface StartupSplashProps {
   ready: boolean;
+  progress?: number; // 0..1
 }
 
 export function StartupSplash(props: StartupSplashProps) {
   const [expanded, setExpanded] = createSignal(false);
   const [minElapsed, setMinElapsed] = createSignal(false);
   const [maxElapsed, setMaxElapsed] = createSignal(false);
-  const [progress, setProgress] = createSignal(8);
+  const [barPercent, setBarPercent] = createSignal(10);
   const [fadingOut, setFadingOut] = createSignal(false);
   const [visible, setVisible] = createSignal(true);
 
   onMount(() => {
-    // Hold f(px) briefly so it's clearly readable before morphing into f(ast) pixiv
-    const tBarStart = setTimeout(() => setProgress(45), 60);
-    const tExpand = setTimeout(() => {
-      setExpanded(true);
-      setProgress(78);
-    }, 360);
-    const tMin = setTimeout(() => setMinElapsed(true), 1050);
+    const tExpand = setTimeout(() => setExpanded(true), 340);
+    const tMin = setTimeout(() => setMinElapsed(true), 950);
     const tMax = setTimeout(() => setMaxElapsed(true), 3200);
 
+    // Smooth continuous creep so the bar never looks stalled between network milestones
+    const interval = setInterval(() => {
+      if (fadingOut()) return;
+      const target = props.ready
+        ? 100
+        : Math.max(25, Math.min(96, Math.round((props.progress ?? 0.2) * 100)));
+      setBarPercent((cur) => {
+        if (cur >= target) return cur;
+        const step = Math.max(1, Math.ceil((target - cur) * 0.25));
+        return Math.min(100, cur + step);
+      });
+    }, 45);
+
     onCleanup(() => {
-      clearTimeout(tBarStart);
       clearTimeout(tExpand);
       clearTimeout(tMin);
       clearTimeout(tMax);
+      clearInterval(interval);
     });
   });
 
   createEffect(() => {
     if (!visible() || fadingOut()) return;
     if ((minElapsed() && props.ready) || maxElapsed()) {
-      setProgress(100);
-      const tFade = setTimeout(() => setFadingOut(true), 180);
-      const tHide = setTimeout(() => setVisible(false), 420);
+      setBarPercent(100);
+      const tFade = setTimeout(() => setFadingOut(true), 160);
+      const tHide = setTimeout(() => setVisible(false), 380);
       onCleanup(() => {
         clearTimeout(tFade);
         clearTimeout(tHide);
@@ -46,7 +55,7 @@ export function StartupSplash(props: StartupSplashProps) {
   return (
     <Show when={visible()}>
       <div
-        class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-neutral-950 transition-opacity duration-240 ease-out"
+        class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-neutral-950 transition-opacity duration-220 ease-out"
         classList={{
           "opacity-0 pointer-events-none": fadingOut(),
           "opacity-100": !fadingOut(),
@@ -79,8 +88,8 @@ export function StartupSplash(props: StartupSplashProps) {
 
           <div class="h-0.5 w-44 overflow-hidden rounded-full bg-neutral-800">
             <div
-              class="h-full rounded-full bg-sky-400 transition-[width] duration-350 ease-out"
-              style={{ width: `${progress()}%` }}
+              class="h-full rounded-full bg-sky-400 transition-[width] duration-100 ease-linear"
+              style={{ width: `${barPercent()}%` }}
             />
           </div>
         </div>

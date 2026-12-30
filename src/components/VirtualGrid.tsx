@@ -12,7 +12,7 @@ import { uiZoom } from "../stores/ui";
 import { enqueueArtwork } from "../stores/viewer";
 import { getR18Label } from "../utils/artwork";
 import { buildPximgUrl } from "../utils/pximg";
-import { BoundedSet } from "../utils/lruSet";
+import { decodedCardIds } from "../utils/lruSet";
 
 interface VirtualGridProps {
   artworks: Artwork[];
@@ -35,9 +35,6 @@ const PADDING = 16;
 const OVERSCAN_PX = 1400;
 const SCROLL_BUCKET_PX = 240;
 const SPATIAL_BUCKET_HEIGHT = 500;
-
-// Bounded cache of decoded artwork IDs so re-entering cards appear instantly without leaking heap.
-const decodedCardIds = new BoundedSet<number>(500);
 
 export function VirtualGrid(props: VirtualGridProps) {
   let containerRef: HTMLDivElement | undefined;

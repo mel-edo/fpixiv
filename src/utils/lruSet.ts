@@ -23,3 +23,6 @@ export class BoundedSet<T> {
     this.set.add(item);
   }
 }
+
+// Shared bounded cache of decoded grid card IDs so preloaded cards render immediately at opacity-100.
+export const decodedCardIds = new BoundedSet<number>(500);
