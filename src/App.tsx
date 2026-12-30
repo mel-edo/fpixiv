@@ -291,7 +291,7 @@ export function App() {
         </Show>
 
         <Show
-          when={!feedLoading() || !initialImagesReady()}
+          when={!feedLoading() || rawArtworks().length > 0 || !initialImagesReady()}
           fallback={<FeedLoader />}
         >
           <Show
@@ -315,27 +315,36 @@ export function App() {
               </div>
             }
           >
-            <VirtualGrid
-              artworks={filteredArtworks()}
-              onSelect={(art, rect) =>
-                openArtwork(
-                  art,
-                  0,
-                  false,
-                  rect
-                    ? {
-                        left: rect.left,
-                        top: rect.top,
-                        width: rect.width,
-                        height: rect.height,
-                      }
-                    : null,
-                )
-              }
-              onToggleBookmark={(art) => void toggleBookmark(art)}
-              onLoadMore={() => void loadMoreFeed()}
-              loadingMore={feedLoadingMore()}
-            />
+            <div
+              class="flex flex-1 flex-col min-h-0 transition-opacity duration-150 ease-out motion-reduce:transition-none"
+              classList={{
+                "opacity-50 pointer-events-none":
+                  feedLoading() && rawArtworks().length > 0,
+                "opacity-100": !feedLoading() || rawArtworks().length === 0,
+              }}
+            >
+              <VirtualGrid
+                artworks={filteredArtworks()}
+                onSelect={(art, rect) =>
+                  openArtwork(
+                    art,
+                    0,
+                    false,
+                    rect
+                      ? {
+                          left: rect.left,
+                          top: rect.top,
+                          width: rect.width,
+                          height: rect.height,
+                        }
+                      : null,
+                  )
+                }
+                onToggleBookmark={(art) => void toggleBookmark(art)}
+                onLoadMore={() => void loadMoreFeed()}
+                loadingMore={feedLoadingMore()}
+              />
+            </div>
           </Show>
         </Show>
       </div>

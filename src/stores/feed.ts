@@ -129,6 +129,7 @@ function cacheKeyFor(mode: FeedMode): string {
 
 let filterRunId = 0;
 let filterTimer: ReturnType<typeof setTimeout> | undefined;
+let activeFeedReqId = 0;
 
 // Keep rawArtworks synced with local view history when on the History tab.
 createEffect(() => {
@@ -240,6 +241,7 @@ async function fetchPage(offset: string | null): Promise<PaginatedArtworks> {
 }
 
 export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
+  const reqId = ++activeFeedReqId;
   const targetMode = mode ?? feedMode();
   if (mode) {
     setFeedMode(mode);
@@ -372,8 +374,10 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
   setFeedError(null);
   try {
     const page = await fetchPage(null);
+    if (reqId !== activeFeedReqId) return;
     if (forceRefresh && initialImagesReady()) {
       await predecodeTopCards(page.items);
+      if (reqId !== activeFeedReqId) return;
     }
     setRawArtworks(page.items);
     setNextOffset(page.next_offset);
@@ -431,15 +435,19 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
       );
       const timeout = new Promise<void>((r) => setTimeout(r, 2200));
       await Promise.race([preload, timeout]);
+      if (reqId !== activeFeedReqId) return;
       setPreloadProgress(1);
       setInitialImagesReady(true);
     }
   } catch (err) {
+    if (reqId !== activeFeedReqId) return;
     setFeedError(String(err));
     setPreloadProgress(1);
     setInitialImagesReady(true);
   } finally {
-    setFeedLoading(false);
+    if (reqId === activeFeedReqId) {
+      setFeedLoading(false);
+    }
   }
 }
 
