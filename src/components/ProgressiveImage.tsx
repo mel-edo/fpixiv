@@ -1,4 +1,4 @@
-import { createEffect, createSignal } from "solid-js";
+import { createEffect, createSignal, onCleanup } from "solid-js";
 import type { PageUrls } from "../stores/types";
 import { type SizeTier, buildPximgUrl } from "../utils/pximg";
 import { BoundedSet } from "../utils/lruSet";
@@ -107,9 +107,9 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
       };
     }
 
-    return () => {
+    onCleanup(() => {
       cancelled = true;
-    };
+    });
   });
 
   return (

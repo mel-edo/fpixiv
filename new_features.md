@@ -18,7 +18,7 @@
   - Give hover its own higher priority.
   - Add a cancel command and call it on mouse leave.
 - [x] **Acquire the permit before popping the heap**, so a newer P0 can't wait behind an already-popped P3 task.
-- [ ] **Fix `ProgressiveImage` cleanup.** Use `onCleanup`; Solid ignores a function returned from `createEffect`.
+- [x] **Fix `ProgressiveImage` cleanup.** Use `onCleanup`; Solid ignores a function returned from `createEffect`.
 - [ ] **Stop grid cards remounting** on append, resize or bookmark. Confirm it happens, then keep a stable object per artwork ID with position held in signals.
 
 ## 2. Speed wins
