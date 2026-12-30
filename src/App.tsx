@@ -371,8 +371,9 @@ export function App() {
 
         <Show
           when={
-            (!feedLoading() || rawArtworks().length > 0 || !initialImagesReady()) &&
-            !feedForceRefreshing()
+            !feedForceRefreshing() &&
+            (!feedLoading() || (rawArtworks().length > 0 && filteredArtworks().length > 0) || !initialImagesReady()) &&
+            !(filteredArtworks().length === 0 && feedLoadingMore())
           }
           fallback={<FeedLoader />}
         >
