@@ -24,12 +24,10 @@ import {
   setCurrentPage,
   setShowComments,
   setShowMetadata,
-  setShowRelated,
   setViewMode,
   setViewerQuality,
   showComments,
   showMetadata,
-  showRelated,
   viewMode,
   viewerQuality,
   viewerQueue,
@@ -549,19 +547,6 @@ export function Viewer(props: ViewerProps) {
 
             <button
               type="button"
-              onClick={() => setShowRelated((r) => !r)}
-              class="rounded-lg border px-2.5 py-1 text-xs"
-              classList={{
-                "border-sky-500/50 bg-sky-500/15 text-sky-300": showRelated(),
-                "border-neutral-700 text-neutral-300 hover:bg-neutral-800":
-                  !showRelated(),
-              }}
-            >
-              Related
-            </button>
-
-            <button
-              type="button"
               onClick={() => setShowMetadata((m) => !m)}
               class="rounded-lg border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800"
             >
@@ -623,8 +608,10 @@ export function Viewer(props: ViewerProps) {
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
-              class="relative flex h-[calc(100vh-3rem)] items-center justify-center overflow-hidden"
+              class="relative flex items-center justify-center overflow-hidden"
               classList={{
+                "h-[calc(100vh-9.5rem)]": scale() <= 1,
+                "h-[calc(100vh-3rem)]": scale() > 1,
                 "cursor-grab": scale() > 1 && !dragging(),
                 "cursor-grabbing": dragging(),
               }}
@@ -652,7 +639,7 @@ export function Viewer(props: ViewerProps) {
                           urls={urls()}
                           targetTier={viewerQuality()}
                           alt={artwork().title}
-                          class="max-h-[calc(100vh-3.5rem)] max-w-full object-contain select-none"
+                          class="max-h-[calc(100vh-10rem)] max-w-full object-contain select-none"
                         />
                       </div>
                     )}
@@ -706,7 +693,7 @@ export function Viewer(props: ViewerProps) {
                       closeViewer();
                     }
                   }}
-                  class="flex max-h-[calc(100vh-4.5rem)] w-full items-center gap-4 overflow-x-auto overflow-y-hidden px-[14vw]"
+                  class="flex max-h-[calc(100vh-10.5rem)] w-full items-center gap-4 overflow-x-auto overflow-y-hidden px-[14vw]"
                 >
                   <For each={artwork().pages}>
                     {(pageUrls, idx) => {
@@ -728,8 +715,8 @@ export function Viewer(props: ViewerProps) {
                             "cursor-pointer": idx() !== currentPage(),
                           }}
                           style={{
-                            width: `min(78vw, calc((100vh - 4.5rem) * ${ratio()}))`,
-                            height: `min(calc(100vh - 4.5rem), calc(78vw / ${ratio()}))`,
+                            width: `min(78vw, calc((100vh - 10.5rem) * ${ratio()}))`,
+                            height: `min(calc(100vh - 10.5rem), calc(78vw / ${ratio()}))`,
                           }}
                         >
                           <Show
@@ -952,15 +939,6 @@ export function Viewer(props: ViewerProps) {
           <CommentsDrawer
             illustId={artwork().id}
             onClose={() => setShowComments(false)}
-          />
-        </Show>
-
-        {/* Related / Similar Artworks Panel */}
-        <Show when={showRelated()}>
-          <RelatedPanel
-            illustId={artwork().id}
-            onSelectArtwork={(rel) => openArtwork(rel, 0, true)}
-            onClose={() => setShowRelated(false)}
           />
         </Show>
 

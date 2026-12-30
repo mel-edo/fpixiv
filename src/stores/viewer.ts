@@ -22,7 +22,6 @@ const [viewMode, setViewMode] = createSignal<ViewMode>("single");
 const [viewerQuality, setViewerQuality] = createSignal<ViewerQuality>("large");
 const [showMetadata, setShowMetadata] = createSignal(true);
 const [showComments, setShowComments] = createSignal(false);
-const [showRelated, setShowRelated] = createSignal(false);
 const [historyStack, setHistoryStack] = createSignal<Artwork[]>([]);
 const [viewerQueue, setViewerQueue] = createSignal<Artwork[]>([]);
 
@@ -144,8 +143,6 @@ export {
   setShowMetadata,
   showComments,
   setShowComments,
-  showRelated,
-  setShowRelated,
   historyStack,
   viewerQueue,
 };
