@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -33,6 +33,11 @@ impl QueryPresetStore {
                  id INTEGER PRIMARY KEY AUTOINCREMENT,
                  name TEXT NOT NULL UNIQUE,
                  query_text TEXT NOT NULL,
+                 created_at INTEGER NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS tag_aliases (
+                 english_term TEXT PRIMARY KEY,
+                 jp_tag TEXT NOT NULL,
                  created_at INTEGER NOT NULL
              );",
         )?;
@@ -94,6 +99,44 @@ impl QueryPresetStore {
     pub fn delete(&self, id: i64) -> AppResult<()> {
         let db = self.db.lock().expect("preset sqlite mutex poisoned");
         db.execute("DELETE FROM query_presets WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn lookup_alias(&self, term: &str) -> AppResult<Option<String>> {
+        let key = term.trim().to_ascii_lowercase();
+        if key.is_empty() {
+            return Ok(None);
+        }
+        let db = self.db.lock().expect("preset sqlite mutex poisoned");
+        let res = db
+            .query_row(
+                "SELECT jp_tag FROM tag_aliases WHERE english_term = ?1",
+                params![key],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(res)
+    }
+
+    pub fn save_alias(&self, english_term: &str, jp_tag: &str) -> AppResult<()> {
+        let key = english_term.trim().to_ascii_lowercase();
+        let val = jp_tag.trim();
+        if key.is_empty() || val.is_empty() {
+            return Ok(());
+        }
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let db = self.db.lock().expect("preset sqlite mutex poisoned");
+        db.execute(
+            "INSERT INTO tag_aliases (english_term, jp_tag, created_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(english_term) DO UPDATE SET
+                 jp_tag = excluded.jp_tag,
+                 created_at = excluded.created_at",
+            params![key, val, now],
+        )?;
         Ok(())
     }
 }

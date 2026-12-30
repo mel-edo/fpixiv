@@ -152,5 +152,11 @@ mod tests {
 
         store.delete(saved.id).unwrap();
         assert!(store.list().unwrap().is_empty());
+
+        store.save_alias("Citlali", "シトラリ").unwrap();
+        assert_eq!(
+            store.lookup_alias("citlali").unwrap().as_deref(),
+            Some("シトラリ")
+        );
     }
 }

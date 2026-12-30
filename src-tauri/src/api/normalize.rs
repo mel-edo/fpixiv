@@ -84,16 +84,15 @@ pub struct RawAutocompleteResponse {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct RawCpsResponse {
+pub struct RawAjaxSearchResponse {
     #[serde(default)]
-    pub candidates: Vec<RawCpsCandidate>,
+    pub body: Option<RawAjaxSearchBody>,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct RawCpsCandidate {
-    pub tag_name: String,
-    #[serde(default)]
-    pub tag_translation: Option<String>,
+pub struct RawAjaxSearchBody {
+    #[serde(default, rename = "relatedTags")]
+    pub related_tags: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]

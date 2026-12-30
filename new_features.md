@@ -53,7 +53,7 @@
   - Keep the fade short (about 100 ms) so held arrow keys don't pile up transitions.
 
 ### Search
-- [ ] **Smarter English to Japanese tag suggestions.**
+- [x] **Smarter English to Japanese tag suggestions.**
   - Check a local SQLite alias table first.
   - On a miss, request `https://www.pixiv.net/ajax/search/artworks/{term}?lang=en` (term URL-encoded, debounced, cached) and read `body.relatedTags`. Remove duplicates and the typed term.
   - Show the first few as "Related" suggestions. They include unrelated tags, so never substitute one automatically.

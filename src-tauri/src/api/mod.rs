@@ -13,9 +13,10 @@ use crate::models::{
 };
 use auth::{AuthManager, APP_API_USER_AGENT};
 use normalize::{
-    RawAutocompleteResponse, RawCommentsResponse, RawCpsResponse, RawIllustDetailResponse,
+    RawAjaxSearchResponse, RawAutocompleteResponse, RawCommentsResponse, RawIllustDetailResponse,
     RawIllustsResponse,
 };
+use tracing::warn;
 
 const APP_API_BASE: &str = "https://app-api.pixiv.net";
 
@@ -26,6 +27,8 @@ pub struct PixivClient {
     pub auth: Arc<AuthManager>,
     /// In-memory TTL cache (5 minutes) for lazy-loaded comment pages.
     comments_cache: Cache<String, PaginatedComments>,
+    /// In-memory TTL cache (5 minutes) for `ajax/search/artworks/{term}?lang=en` relatedTags.
+    related_tags_cache: Cache<String, Vec<String>>,
 }
 
 impl PixivClient {
@@ -35,11 +38,16 @@ impl PixivClient {
             .max_capacity(256)
             .time_to_live(Duration::from_secs(300))
             .build();
+        let related_tags_cache = Cache::builder()
+            .max_capacity(256)
+            .time_to_live(Duration::from_secs(300))
+            .build();
 
         Self {
             client,
             auth,
             comments_cache,
+            related_tags_cache,
         }
     }
 
@@ -92,67 +100,91 @@ impl PixivClient {
         }
     }
 
-    /// Autocompletes Pixiv tags by combining:
-    /// 1. Pixiv's web tag-translation endpoint (`cps.php?keyword=...&lang=en`), which maps
-    ///    English/romanized names (e.g. "citlali") to Japanese tags ("シトラリ").
-    /// 2. App API `/v2/search/autocomplete` for direct Japanese/tag prefix matches.
+    /// Autocompletes Pixiv tags via App API `/v2/search/autocomplete`.
     pub async fn autocomplete_tags(&self, word: &str) -> AppResult<Vec<Tag>> {
         let trimmed = word.trim();
         if trimmed.is_empty() {
             return Ok(Vec::new());
         }
 
-        let cps_fut = async {
-            let resp = self
-                .client
-                .get("https://www.pixiv.net/rpc/cps.php")
-                .query(&[("keyword", trimmed), ("lang", "en")])
-                .send()
-                .await
-                .ok()?;
-            if !resp.status().is_success() {
-                return None;
-            }
-            resp.json::<RawCpsResponse>().await.ok()
-        };
-
         let app_query = [
             ("word", trimmed.to_owned()),
             ("merge_plain_keyword_results", "true".to_owned()),
         ];
-        let app_fut = self.get_app_api::<RawAutocompleteResponse, _>(
-            "/v2/search/autocomplete",
-            &app_query,
-        );
+        match self
+            .get_app_api::<RawAutocompleteResponse, _>("/v2/search/autocomplete", &app_query)
+            .await
+        {
+            Ok(app) => Ok(app
+                .tags
+                .into_iter()
+                .map(|t| Tag {
+                    name: t.name,
+                    translated_name: t.translated_name,
+                })
+                .collect()),
+            Err(e) => {
+                warn!("App autocomplete failed for '{}': {}", trimmed, e);
+                Ok(Vec::new())
+            }
+        }
+    }
 
-        let (cps_res, app_res) = tokio::join!(cps_fut, app_fut);
+    /// Fetches `body.relatedTags` from `https://www.pixiv.net/ajax/search/artworks/{term}?lang=en`
+    /// with a 5-minute TTL cache, removing duplicates and the typed term itself.
+    pub async fn fetch_related_search_tags(&self, word: &str) -> Vec<String> {
+        let trimmed = word.trim();
+        if trimmed.is_empty() {
+            return Vec::new();
+        }
+        let cache_key = trimmed.to_ascii_lowercase();
+        if let Some(cached) = self.related_tags_cache.get(&cache_key).await {
+            return cached;
+        }
 
-        let mut merged = Vec::new();
+        let encoded: String = url::form_urlencoded::byte_serialize(trimmed.as_bytes()).collect();
+        let url = format!("https://www.pixiv.net/ajax/search/artworks/{encoded}?lang=en");
+
+        let resp = match self.client.get(&url).send().await {
+            Ok(r) => r,
+            Err(e) => {
+                warn!("Related tag request failed for '{}': {}", trimmed, e);
+                return Vec::new();
+            }
+        };
+
+        if !resp.status().is_success() {
+            warn!(
+                "Related tag request returned HTTP {} for '{}'",
+                resp.status().as_u16(),
+                trimmed
+            );
+            return Vec::new();
+        }
+
+        let raw: RawAjaxSearchResponse = match resp.json().await {
+            Ok(parsed) => parsed,
+            Err(e) => {
+                warn!("Failed to parse relatedTags JSON for '{}': {}", trimmed, e);
+                return Vec::new();
+            }
+        };
+
         let mut seen = std::collections::HashSet::new();
+        seen.insert(cache_key.clone());
+        let mut out = Vec::new();
 
-        if let Some(cps) = cps_res {
-            for c in cps.candidates {
-                if seen.insert(c.tag_name.clone()) {
-                    merged.push(Tag {
-                        name: c.tag_name,
-                        translated_name: c.tag_translation.filter(|s| !s.is_empty()),
-                    });
+        if let Some(body) = raw.body {
+            for tag in body.related_tags {
+                let norm = tag.trim().to_ascii_lowercase();
+                if !norm.is_empty() && seen.insert(norm) {
+                    out.push(tag);
                 }
             }
         }
 
-        if let Ok(app) = app_res {
-            for t in app.tags {
-                if seen.insert(t.name.clone()) {
-                    merged.push(Tag {
-                        name: t.name,
-                        translated_name: t.translated_name,
-                    });
-                }
-            }
-        }
-
-        Ok(merged)
+        self.related_tags_cache.insert(cache_key, out.clone()).await;
+        out
     }
 
     pub async fn get_recommended_illusts(

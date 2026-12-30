@@ -135,6 +135,86 @@ pub async fn autocomplete_tags(
         .map_err(|e| e.to_string())
 }
 
+#[derive(serde::Serialize)]
+pub struct SmartTagSuggestions {
+    pub alias: Option<String>,
+    pub autocomplete: Vec<Tag>,
+    pub related: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn autocomplete_tags_smart(
+    state: State<'_, AppState>,
+    word: String,
+) -> Result<SmartTagSuggestions, String> {
+    let trimmed = word.trim().to_owned();
+    if trimmed.is_empty() {
+        return Ok(SmartTagSuggestions {
+            alias: None,
+            autocomplete: Vec::new(),
+            related: Vec::new(),
+        });
+    }
+
+    let alias = state.presets.lookup_alias(&trimmed).unwrap_or(None);
+    let is_ascii = trimmed.is_ascii();
+
+    let (autocomplete_res, related) = tokio::join!(
+        state.pixiv.autocomplete_tags(&trimmed),
+        async {
+            if alias.is_none() && is_ascii {
+                state.pixiv.fetch_related_search_tags(&trimmed).await
+            } else {
+                Vec::new()
+            }
+        }
+    );
+
+    Ok(SmartTagSuggestions {
+        alias,
+        autocomplete: autocomplete_res.unwrap_or_default(),
+        related,
+    })
+}
+
+#[tauri::command]
+pub fn save_tag_alias(
+    state: State<'_, AppState>,
+    english_term: String,
+    jp_tag: String,
+) -> Result<(), String> {
+    state
+        .presets
+        .save_alias(&english_term, &jp_tag)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn expand_query_aliases(
+    state: State<'_, AppState>,
+    query_text: String,
+) -> Result<String, String> {
+    let mut out = Vec::new();
+    for part in query_text.split_whitespace() {
+        let upper = part.to_ascii_uppercase();
+        if upper == "AND" || upper == "OR" || upper == "NOT" {
+            out.push(part.to_owned());
+            continue;
+        }
+        let clean = part.trim_matches(|c| c == '(' || c == ')' || c == '"');
+        if !clean.is_empty() && !clean.starts_with('-') {
+            if let Ok(Some(jp)) = state.presets.lookup_alias(clean) {
+                if part == clean {
+                    out.push(format!("({clean} OR {jp})"));
+                    continue;
+                }
+            }
+        }
+        out.push(part.to_owned());
+    }
+    Ok(out.join(" "))
+}
+
 #[tauri::command]
 pub async fn get_recommended_illusts(
     state: State<'_, AppState>,

@@ -46,10 +46,22 @@ function loadSearchHistory(): string[] {
   }
 }
 
+interface SmartTagSuggestions {
+  alias: string | null;
+  autocomplete: Tag[];
+  related: string[];
+}
+
 export function TagBuilder(props: TagBuilderProps) {
   const [presetName, setPresetName] = createSignal("");
   const [showFilters, setShowFilters] = createSignal(false);
   const [suggestions, setSuggestions] = createSignal<Tag[]>([]);
+  const [relatedTags, setRelatedTags] = createSignal<string[]>([]);
+  const [savedAlias, setSavedAlias] = createSignal<{ term: string; jp: string } | null>(null);
+  const [pendingAliasOffer, setPendingAliasOffer] = createSignal<{
+    term: string;
+    jp: string;
+  } | null>(null);
   const [activeIdx, setActiveIdx] = createSignal(-1);
   const [dropdownOpen, setDropdownOpen] = createSignal(false);
   const [focused, setFocused] = createSignal(false);
@@ -115,6 +127,8 @@ export function TagBuilder(props: TagBuilderProps) {
 
     if (!term || isOperator || (!hasNonAscii && term.length < 2)) {
       setSuggestions([]);
+      setRelatedTags([]);
+      setSavedAlias(null);
       setDropdownOpen(false);
       return;
     }
@@ -123,15 +137,28 @@ export function TagBuilder(props: TagBuilderProps) {
     acTimer = setTimeout(() => {
       void (async () => {
         try {
-          const tags = await invoke<Tag[]>("autocomplete_tags", { word: term });
+          const res = await invoke<SmartTagSuggestions>(
+            "autocomplete_tags_smart",
+            { word: term },
+          );
           if (runId === acRunId) {
-            setSuggestions(tags.slice(0, 10));
+            setSuggestions(res.autocomplete.slice(0, 8));
+            setRelatedTags(res.related.slice(0, 5));
+            setSavedAlias(
+              res.alias ? { term, jp: res.alias } : null,
+            );
             setActiveIdx(-1);
-            setDropdownOpen(tags.length > 0);
+            setDropdownOpen(
+              Boolean(res.alias) ||
+                res.autocomplete.length > 0 ||
+                res.related.length > 0,
+            );
           }
         } catch {
           if (runId === acRunId) {
             setSuggestions([]);
+            setRelatedTags([]);
+            setSavedAlias(null);
             setDropdownOpen(false);
           }
         }
@@ -143,8 +170,9 @@ export function TagBuilder(props: TagBuilderProps) {
     });
   });
 
-  const applySuggestion = (tag: Tag) => {
+  const applySuggestion = (tag: Tag, offerAlias = false) => {
     const raw = queryText();
+    const { term } = extractActiveToken(raw);
     const formatted = tag.name.includes(" ") ? `"${tag.name}"` : tag.name;
     const replaced = raw.replace(
       /(^|[\s(])(-?)([^\s()"]+)$/,
@@ -155,6 +183,12 @@ export function TagBuilder(props: TagBuilderProps) {
     setDropdownOpen(false);
     setFocused(false);
     setSuggestions([]);
+    setRelatedTags([]);
+    if (offerAlias && term && term.toLowerCase() !== tag.name.toLowerCase()) {
+      setPendingAliasOffer({ term, jp: tag.name });
+    } else {
+      setPendingAliasOffer(null);
+    }
     inputRef?.blur();
     recordSearchHistory(replaced);
     props.onSearch(replaced);
@@ -176,15 +210,31 @@ export function TagBuilder(props: TagBuilderProps) {
     }
   };
 
-  const handleSubmit = (e: Event) => {
+  const handleSubmit = async (e: Event) => {
     e.preventDefault();
     if (acTimer !== undefined) clearTimeout(acTimer);
     acRunId++;
     setDropdownOpen(false);
     setFocused(false);
+    setPendingAliasOffer(null);
     inputRef?.blur();
-    recordSearchHistory(queryText());
-    props.onSearch(queryText());
+
+    let finalQuery = queryText();
+    try {
+      const expanded = await invoke<string>("expand_query_aliases", {
+        queryText: finalQuery,
+      });
+      if (expanded && expanded !== finalQuery) {
+        skipNextAutocomplete = true;
+        finalQuery = expanded;
+        setQueryText(expanded);
+      }
+    } catch {
+      // ignore alias expansion errors
+    }
+
+    recordSearchHistory(finalQuery);
+    props.onSearch(finalQuery);
   };
 
   const handleSavePreset = async () => {
@@ -242,11 +292,35 @@ export function TagBuilder(props: TagBuilderProps) {
 
           <Show
             when={
-              (dropdownOpen() && suggestions().length > 0) ||
+              (dropdownOpen() &&
+                (Boolean(savedAlias()) ||
+                  suggestions().length > 0 ||
+                  relatedTags().length > 0)) ||
               (focused() && recentSearches().length > 0 && !queryText().trim())
             }
           >
-            <div class="absolute left-0 right-0 top-full z-50 mt-1 max-h-64 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900 shadow-2xl">
+            <div class="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-lg border border-neutral-800 bg-neutral-900 shadow-2xl">
+              <Show when={dropdownOpen() && savedAlias()}>
+                {(alias) => (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applySuggestion({
+                        name: `(${alias().term} OR ${alias().jp})`,
+                        translated_name: null,
+                      });
+                    }}
+                    class="flex w-full items-center justify-between border-b border-neutral-800 px-3 py-2 text-left text-xs text-emerald-300 hover:bg-neutral-800"
+                  >
+                    <span class="font-medium">
+                      Alias: {alias().term} → {alias().jp}
+                    </span>
+                    <span class="text-[10px] text-neutral-400">Saved</span>
+                  </button>
+                )}
+              </Show>
+
               <Show when={dropdownOpen() && suggestions().length > 0}>
                 <For each={suggestions()}>
                   {(tag, idx) => (
@@ -269,6 +343,27 @@ export function TagBuilder(props: TagBuilderProps) {
                           {tag.translated_name}
                         </span>
                       </Show>
+                    </button>
+                  )}
+                </For>
+              </Show>
+
+              <Show when={dropdownOpen() && relatedTags().length > 0}>
+                <div class="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-neutral-500 border-t border-b border-neutral-800/70">
+                  Related
+                </div>
+                <For each={relatedTags()}>
+                  {(rel) => (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        applySuggestion({ name: rel, translated_name: null }, true);
+                      }}
+                      class="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs text-neutral-200 hover:bg-neutral-800"
+                    >
+                      <span class="font-medium text-indigo-300">#{rel}</span>
+                      <span class="text-[10px] text-neutral-500">Related</span>
                     </button>
                   )}
                 </For>
@@ -357,6 +452,41 @@ export function TagBuilder(props: TagBuilderProps) {
           Search
         </button>
       </form>
+
+      <Show when={pendingAliasOffer()}>
+        {(offer) => (
+          <div class="flex items-center justify-between rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs text-sky-200">
+            <span>
+              Remember{" "}
+              <code class="font-mono text-white">{offer().term}</code> →{" "}
+              <code class="font-mono text-white">{offer().jp}</code> as an
+              alias?
+            </span>
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  await invoke("save_tag_alias", {
+                    englishTerm: offer().term,
+                    jpTag: offer().jp,
+                  });
+                  setPendingAliasOffer(null);
+                }}
+                class="rounded bg-sky-500 px-2.5 py-0.5 text-[11px] font-medium text-white hover:bg-sky-400"
+              >
+                Remember as Alias
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingAliasOffer(null)}
+                class="text-neutral-400 hover:text-white"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        )}
+      </Show>
 
       <Show when={queryError()}>
         <div class="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-300">
