@@ -12,6 +12,7 @@ import { authStatus, refreshAuthStatus } from "./stores/auth";
 import {
   type FeedMode,
   type RankingMode,
+  applyPendingHomeFeed,
   feedError,
   feedLoading,
   feedLoadingMore,
@@ -20,6 +21,7 @@ import {
   initialImagesReady,
   loadFeed,
   loadMoreFeed,
+  pendingHomeFeed,
   preloadProgress,
   rankingMode,
   rawArtworks,
@@ -145,10 +147,17 @@ export function App() {
                   if (!feedLoading()) void loadFeed("recommended", true);
                 }}
                 disabled={feedLoading()}
-                title="Reload Home feed (Ctrl+R)"
+                title={
+                  pendingHomeFeed()
+                    ? "New artworks available — click to refresh (Ctrl+R)"
+                    : "Reload Home feed (Ctrl+R)"
+                }
                 aria-label="Reload Home feed"
-                class="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-900 text-neutral-400 hover:bg-neutral-800 hover:text-white disabled:opacity-60 transition-colors"
+                class="relative inline-flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-800 bg-neutral-900 text-neutral-400 hover:bg-neutral-800 hover:text-white disabled:opacity-60 transition-colors"
               >
+                <Show when={pendingHomeFeed() && !feedLoading()}>
+                  <span class="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-sky-400 ring-2 ring-neutral-950" />
+                </Show>
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
                   viewBox="0 0 24 24"
@@ -269,40 +278,53 @@ export function App() {
       </Show>
 
       {/* Virtualized Feed Grid (kept mounted to preserve exact scroll position) */}
-      <Show
-        when={!feedLoading() || !initialImagesReady()}
-        fallback={<FeedLoader />}
-      >
-        <Show
-          when={filteredArtworks().length > 0}
-          fallback={
-            <div class="flex flex-1 flex-col items-center justify-center gap-3 text-center p-6">
-              <p class="text-sm text-neutral-400">
-                {authStatus().has_refresh_token
-                  ? "No artworks match your current feed or filter."
-                  : "Connect your Pixiv OAuth refresh token to start browsing."}
-              </p>
-              <Show when={!authStatus().has_refresh_token}>
-                <button
-                  type="button"
-                  onClick={() => setAuthOpen(true)}
-                  class="rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-400"
-                >
-                  Configure Pixiv Auth
-                </button>
-              </Show>
-            </div>
-          }
-        >
-          <VirtualGrid
-            artworks={filteredArtworks()}
-            onSelect={(art) => openArtwork(art, 0)}
-            onToggleBookmark={(art) => void toggleBookmark(art)}
-            onLoadMore={() => void loadMoreFeed()}
-            loadingMore={feedLoadingMore()}
-          />
+      <div class="relative flex flex-1 flex-col min-h-0">
+        <Show when={feedMode() === "recommended" && pendingHomeFeed()}>
+          <button
+            type="button"
+            onClick={() => applyPendingHomeFeed()}
+            class="absolute top-3 left-1/2 z-30 -translate-x-1/2 flex items-center gap-2 rounded-full border border-sky-500/40 bg-neutral-900/95 px-3.5 py-1.5 text-xs font-medium text-sky-200 shadow-xl backdrop-blur-md hover:border-sky-400 hover:bg-neutral-800 transition-all"
+          >
+            <span class="h-1.5 w-1.5 rounded-full bg-sky-400" />
+            <span>New artworks — Click to refresh</span>
+          </button>
         </Show>
-      </Show>
+
+        <Show
+          when={!feedLoading() || !initialImagesReady()}
+          fallback={<FeedLoader />}
+        >
+          <Show
+            when={filteredArtworks().length > 0}
+            fallback={
+              <div class="flex flex-1 flex-col items-center justify-center gap-3 text-center p-6">
+                <p class="text-sm text-neutral-400">
+                  {authStatus().has_refresh_token
+                    ? "No artworks match your current feed or filter."
+                    : "Connect your Pixiv OAuth refresh token to start browsing."}
+                </p>
+                <Show when={!authStatus().has_refresh_token}>
+                  <button
+                    type="button"
+                    onClick={() => setAuthOpen(true)}
+                    class="rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-400"
+                  >
+                    Configure Pixiv Auth
+                  </button>
+                </Show>
+              </div>
+            }
+          >
+            <VirtualGrid
+              artworks={filteredArtworks()}
+              onSelect={(art) => openArtwork(art, 0)}
+              onToggleBookmark={(art) => void toggleBookmark(art)}
+              onLoadMore={() => void loadMoreFeed()}
+              loadingMore={feedLoadingMore()}
+            />
+          </Show>
+        </Show>
+      </div>
 
       {/* Fullscreen Artwork Viewer Overlay */}
       <Show when={activeArtwork()}>

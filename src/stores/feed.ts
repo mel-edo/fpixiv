@@ -116,6 +116,10 @@ const [initialImagesReady, setInitialImagesReady] = createSignal(false);
 const [preloadProgress, setPreloadProgress] = createSignal(0);
 const [feedLoadingMore, setFeedLoadingMore] = createSignal(false);
 const [feedError, setFeedError] = createSignal<string | null>(null);
+const [pendingHomeFeed, setPendingHomeFeed] = createSignal<{
+  items: Artwork[];
+  nextOffset: string | null;
+} | null>(null);
 
 function cacheKeyFor(mode: FeedMode): string {
   if (mode === "ranking") return `ranking:${rankingMode()}`;
@@ -302,6 +306,13 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
   }
 
   const key = cacheKeyFor(targetMode);
+  if (forceRefresh && targetMode === "recommended" && pendingHomeFeed()) {
+    applyPendingHomeFeed();
+    return;
+  }
+  if (forceRefresh && targetMode === "recommended") {
+    setPendingHomeFeed(null);
+  }
   if (!forceRefresh) {
     const cached = feedCache.get(key);
     if (cached && cached.items.length > 0) {
@@ -338,11 +349,14 @@ export async function loadFeed(mode?: FeedMode, forceRefresh = false) {
                 items: fresh.items,
                 nextOffset: fresh.next_offset,
               };
-              setCachedFeed(key, entry);
               savePersistedFeed(activeAccountKey(), entry);
-              if (feedMode() === "recommended") {
-                setRawArtworks(fresh.items);
-                setNextOffset(fresh.next_offset);
+              const changed =
+                fresh.items.length !== persisted.items.length ||
+                fresh.items.some((item, idx) => item.id !== persisted.items[idx]?.id);
+              if (changed) {
+                setPendingHomeFeed(entry);
+              } else {
+                setCachedFeed(key, entry);
               }
             }
           } catch {
@@ -508,6 +522,18 @@ export async function toggleBookmark(artwork: Artwork) {
   }
 }
 
+export function applyPendingHomeFeed() {
+  const pending = pendingHomeFeed();
+  if (!pending) return;
+  setPendingHomeFeed(null);
+  setFeedMode("recommended");
+  setCachedFeed("recommended", pending);
+  setRawArtworks(pending.items);
+  setNextOffset(pending.nextOffset);
+  setFeedError(null);
+  setFeedLoading(false);
+}
+
 export {
   feedMode,
   setFeedMode,
@@ -523,4 +549,5 @@ export {
   preloadProgress,
   feedLoadingMore,
   feedError,
+  pendingHomeFeed,
 };
