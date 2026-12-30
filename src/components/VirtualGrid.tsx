@@ -636,7 +636,7 @@ function GridCard(props: GridCardProps) {
       </div>
 
       {/* Hover overlay: smooth animated tags in bottom third + title, artist, and circular bookmark */}
-      <div class="absolute inset-x-0 bottom-0 flex max-h-[36%] flex-col justify-end gap-1.5 bg-gradient-to-t from-black/90 via-black/65 to-transparent p-2.5 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+      <div class="absolute inset-x-0 bottom-0 flex max-h-[40%] flex-col justify-end gap-1.5 bg-gradient-to-t from-black/95 via-black/80 to-transparent p-2.5 pt-6 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
         <Show when={artwork().tags.length > 0}>
           <div
             class="flex flex-wrap gap-1 overflow-hidden transition-all duration-200 ease-out"
@@ -647,7 +647,7 @@ function GridCard(props: GridCardProps) {
           >
             <For each={artwork().tags}>
               {(tag) => (
-                <span class="rounded bg-white/15 px-1.5 py-0.5 text-[10px] leading-tight text-neutral-100 truncate max-w-[9rem]">
+                <span class="rounded border border-white/10 bg-black/55 px-1.5 py-0.5 text-[10px] leading-tight text-neutral-100 truncate max-w-[9rem]">
                   #{tag.translated_name || tag.name}
                 </span>
               )}
