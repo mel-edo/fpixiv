@@ -49,6 +49,9 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
   const [upgraded, setUpgraded] = createSignal(
     decodedHiResUrls.has(initialHiRes),
   );
+  const [imgLoaded, setImgLoaded] = createSignal(
+    decodedHiResUrls.has(initialHiRes),
+  );
   let hasShownAny = false;
   let lastIllustId = props.illustId;
 
@@ -56,6 +59,7 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
     if (props.illustId !== lastIllustId) {
       lastIllustId = props.illustId;
       hasShownAny = false;
+      setImgLoaded(decodedHiResUrls.has(targetSrc()));
     }
     const med = mediumSrc();
     const hiRes = targetSrc();
@@ -107,6 +111,7 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
       decodedHiResUrls.add(hiRes);
       setDisplaySrc(hiRes);
       setUpgraded(true);
+      setImgLoaded(true);
       console.debug("[perf] time-to-sharp", {
         illustId: props.illustId,
         page: props.page,
@@ -146,7 +151,8 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
       src={displaySrc()}
       alt={props.alt}
       draggable={false}
-      class={`${props.class ?? ""} transition-[filter,opacity] duration-100 ease-out ${upgraded() ? "blur-0" : "blur-[2px]"}`}
+      onLoad={() => setImgLoaded(true)}
+      class={`${props.class ?? ""} transition-[filter,opacity] duration-100 ease-out ${upgraded() ? "blur-0" : "blur-[2px]"} ${imgLoaded() ? "" : "bg-neutral-900/70"}`}
       style={props.style}
       data-upgraded={upgraded() ? "true" : "false"}
     />
