@@ -184,6 +184,12 @@ export function RelatedPanel(props: RelatedPanelProps) {
           </div>
         </Show>
 
+        <Show when={!nextOffset() && !loading() && items().length > 0}>
+          <div class="py-4 text-center text-[11px] text-neutral-500">
+            End of related artworks
+          </div>
+        </Show>
+
         <Show when={nextOffset() && !loading()}>
           <button
             type="button"
