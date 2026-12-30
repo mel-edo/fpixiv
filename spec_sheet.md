@@ -1,192 +1,147 @@
 # Project Specification: f(ast) pixiv (`fpixiv`)
 
 ## 1. Goal & Core Philosophy
-Build **f(ast) pixiv** (`fpixiv`), a desktop-first, stripped-down Pixiv artwork viewer engineered for **near-instant perceived load times, 60–120fps scrolling fluidity, and minimal layout/input lag**—feeling like a native local photo gallery rather than a sluggish web browser.
+**f(ast) pixiv** (`fpixiv`) is a desktop-first, stripped-down Pixiv artwork viewer engineered for **near-instant perceived load times, fluid scrolling, zero layout shift, and minimal system footprint**—feeling like a native local photo gallery rather than a sluggish web browser.
 
-**Non-goals (v1):** Do NOT build novels, FANBOX, pixivision, social feeds, or complex user-profile management. Every architectural decision prioritizes **viewing speed, boolean tag filtering, instant multi-page scrolling, similar-image discovery, and on-demand comments**.
+**Non-goals (v1):** No novels, FANBOX, pixivision, social feeds, or complex user-profile management. Every architectural decision prioritizes **viewing speed, boolean tag filtering, instant multi-page browsing, similar-image discovery, and lazy on-demand comments**.
 
 ---
 
 ## 2. Tech Stack
-- **Shell / Desktop Framework:** Tauri v2 (native OS WebView, tiny binary, direct IPC + custom protocol handler).
-- **Backend Language:** Rust (Edition 2021+, `tokio` async runtime).
-  - **HTTP Client:** `reqwest` with HTTP/2 multiplexing, `rustls-tls`, connection pooling, and gzip/brotli.
-  - **Concurrency / Work Queue:** `tokio::sync::Semaphore` + priority queue (`BinaryHeap` or prioritized channels) + `tokio_util::sync::CancellationToken`.
-  - **Disk Cache & Metadata:** `rusqlite` (SQLite in WAL mode) for cache index + flat content-addressed files on disk for image blobs, paired with `moka` for the bounded in-memory LRU cache.
+- **Shell / Desktop Framework:** Tauri v2 (`tauri`, `tauri-plugin-deep-link`, `tauri-plugin-single-instance`).
+- **Backend Language:** Rust (Edition 2021, `tokio` async runtime).
+  - **HTTP Client:** `reqwest` v0.12 (`rustls-tls`, HTTP/2 multiplexing, connection pooling `pool_max_idle_per_host(16)`, `gzip`/`brotli`).
+  - **Concurrency / Prefetching:** `tokio::sync::Semaphore` + `BinaryHeap` priority queue (`P0–P3`) + `tokio_util::sync::CancellationToken`.
+  - **Two-Tier Cache:** `moka::future::Cache` (L1 bounded in-memory LRU) + `rusqlite` in SQLite WAL mode with flat `.bin` blobs on disk (L2 LRU).
   - **Credentials:** `keyring` crate (OS-native keychain/credential manager).
-  - **Image Handling:** Direct pass-through via custom Tauri URI scheme (`pximg://`) with proper MIME headers and cache-control (optional `image` crate if local thumbnailing is added later).
-  - **Serialization:** `serde` + `serde_json`.
-- **Frontend:** SolidJS + TypeScript + Vite + Tailwind CSS (fine-grained reactivity with zero Virtual DOM diffing overhead).
-  - **Virtualization:** Custom virtualized masonry/justified grid or `@tanstack/virtual` so only visible viewport items + a small overscan buffer exist in the DOM.
-- **Optional Pure-Native Alternative:** Rust + `eframe`/`egui` (or `iced`) with `wgpu` rendering for direct GPU texture upload without a WebView.
+  - **Custom Protocol:** Asynchronous `pximg://` Tauri URI scheme handler (`register_asynchronous_uri_scheme_protocol`).
+  - **Serialization:** `serde` + `serde_json` (lean custom Pixiv API client; no heavy third-party Pixiv wrapper crates).
+  - **Release Profile:** `lto = "thin"`, `codegen-units = 1`, `opt-level = 3`, `strip = true`.
+- **Frontend:** SolidJS + TypeScript + Vite + Tailwind CSS v4 (fine-grained reactivity with zero Virtual DOM overhead).
 
 ---
 
 ## 3. Core Architecture & Performance Pipeline
 
-### 3.1 Custom Image Protocol (`pximg://`) & Header Proxy
+### 3.1 Custom Image Protocol (`pximg://`) & Shared HTTP/2 Pool
 Pixiv's CDN (`i.pximg.net`) returns `403 Forbidden` without `Referer: https://www.pixiv.net/`.
-- The Rust backend exposes a custom Tauri protocol handler:
+- The frontend never touches `i.pximg.net` directly; it requests:
   `pximg://asset/<tier>/<illust_id>_p<page>.<ext>?url=<encoded_url>`
-- All upstream requests to `i.pximg.net` MUST attach:
-  - `Referer: https://www.pixiv.net/`
-  - Persistent HTTP/2 connection pooling (keep-alive) to avoid repeated TLS handshakes.
-  - Standard User-Agent matching the auth mode used.
-- The frontend never touches `i.pximg.net` directly.
+- `src-tauri/src/proxy/mod.rs` validates `https://` Pixiv CDN hosts (`i.pximg.net`, `s.pximg.net`, `*.pximg.net`), resolves via `L1 -> L2 -> Network`, and responds with `Content-Type`, `Cache-Control: public, max-age=31536000, immutable`, and `Access-Control-Allow-Origin: *`.
+- `src-tauri/src/proxy/client.rs` builds a single shared `reqwest::Client` reused across both `ImageProxy` and `PixivClient` (`rustls-tls`, HTTP/2 adaptive window & keep-alive, `Referer: https://www.pixiv.net/`).
 
-### 3.2 Two-Tier Caching System
-1. **L1 Memory Cache (Hot):**
-   - Bounded LRU cache (`moka::future::Cache`, configurable cap, default `512 MB` – `1 GB`) storing compressed image bytes for active feed items and currently open posts.
-2. **L2 Disk Cache (Warm):**
-   - Local app-data directory storing raw image bytes keyed by `illust_id`, `page_index`, and `size_tier` (`square_medium`, `medium`, `large`, `original`).
-   - SQLite index (`cache_entries` table: `key`, `file_path`, `size_bytes`, `last_accessed_at`, `content_type`, `illust_id`).
-   - Automatic background LRU eviction task when total disk cache exceeds user-configured limit (default `5 GB`).
-   - Lookup order: `L1 Memory -> L2 Disk -> Network (deduplicated)`.
-3. **Request Deduplication (Singleflight):**
-   - If the UI and the prefetcher request the same image URL simultaneously, only **one** upstream HTTP request is issued; both callers await the same result.
+### 3.2 Two-Tier Caching & Startup Warm-Up
+1. **L1 Memory Cache (`src-tauri/src/cache/l1.rs`):**
+   - Bounded `moka::future::Cache<String, CachedImage>` weighted by payload byte size (default `512 MiB`).
+2. **L2 Disk Cache (`src-tauri/src/cache/l2.rs`):**
+   - SQLite WAL index (`cache_entries`: `key`, `file_path`, `size_bytes`, `last_accessed_at`, `content_type`, `illust_id`) + atomic `.tmp` -> `.bin` blob writes on disk.
+   - Configurable disk limit (`1 GiB`, `2 GiB`, or `5 GiB` default) enforced on write and by a 60s background eviction worker.
+   - **Zero Idle Wakeups:** Tracks an `AtomicBool` (`dirty`) so the 60s background eviction worker skips SQLite queries completely when no new writes occurred.
+   - **Startup L2 → L1 Warm-Up:** `spawn_startup_warmup(40)` asynchronously promotes the 40 most recently accessed L2 entries into L1 RAM on app boot.
+3. **Request Deduplication (Singleflight — `src-tauri/src/proxy/singleflight.rs`):**
+   - Uses `tokio::sync::watch` channels keyed by `<illust_id>_p<page>_<tier>` so concurrent callers (e.g. UI + prefetcher) share one upstream HTTP request and receive zero-copy `bytes::Bytes` clones.
 
-### 3.3 Progressive "Blur-Up" / Instant Swapping
-Never display empty boxes or loading spinners when opening a post or scrolling:
-1. When feed results return, Pixiv provides `square_medium`, `medium`, `large`, and `original` URLs.
-2. When opening any artwork, immediately render the already-cached `medium` thumbnail scaled to the exact viewport aspect ratio at **0ms**.
-3. Simultaneously fetch `large` (default viewer quality for speed) or `original` (user toggle / zoom-in trigger).
-4. Call `await img.decode()` off the render path before swapping the `src` so the image paints in a single frame with minimal tearing or jank.
+### 3.3 Progressive "Blur-Up" & Zero-Reblur Cache
+1. `VirtualGrid` displays `medium` thumbnails so `medium` is already cached in L1/L2 when opening any artwork.
+2. `ProgressiveImage.tsx` maintains a bounded `BoundedSet<string>(400)` (`decodedHiResUrls`):
+   - If the target `large`/`original` URL was already decoded, it renders at `0ms` with zero blur.
+   - Otherwise it immediately renders cached `medium` (subtle `blur-[2px]`), fetches `large`, calls `await img.decode()` off the render path, and swaps cleanly in a single frame.
 
-### 3.4 Windowed Multi-Image Prefetcher (Solving 10+ Page Posts)
-- When a user opens a post with `page_count > 1`, the backend immediately receives the full array of page URLs.
-- **Priority Tiers:**
-  - `P0 (Critical):` Currently visible page (`page_n`).
-  - `P1 (High):` Next 2 pages (`n+1`, `n+2`) and previous 1 page (`n-1`).
-  - `P2 (Normal):` Next 3–6 pages (`n+3` .. `n+6`), or remaining pages for posts with `<= 20` pages.
-  - `P3 (Low):` Feed thumbnails and related artworks below the fold.
-- **Concurrency Limit:** Cap active upstream downloads (default `4` concurrent streams, configurable `2–8`) so prefetching does not starve `P0` requests.
-- **Cancellation:** When closing a post or jumping rapidly (e.g., from page 1 to page 12), cancel stale `P1/P2` queued tasks immediately and reprioritize around the new index.
-- **Viewing Modes:**
-  - **Single-Page Swipe/Keyboard Mode** (Left/Right arrows, instant swap).
-  - **Continuous Vertical Strip Mode** (virtualized list with pre-allocated aspect ratios to prevent Cumulative Layout Shift).
+### 3.4 Windowed Multi-Image Prefetcher (`src-tauri/src/prefetch/mod.rs`)
+- **Priority Tiers (`BinaryHeap`):**
+  - `P0`: Current visible page (`n`).
+  - `P1`: `n+1`, `n+2`, `n+3`, and `n-1`.
+  - `P2`: `n+4..n+10` (or all remaining pages when `page_count <= 30`), plus `Original` quality for current page `n` when viewing `Large`.
+  - `P3`: `Original` quality for `n+1`, neighbor artworks (`idx+1..idx+3`, `idx-1`), hover-intent `Large` preloads (`50ms` hover), related thumbnails, and next-page feed thumbnails (20 items).
+- **Concurrency & Cancellation:**
+  - `tokio::sync::Semaphore` defaults to `6` concurrent streams (configurable `2–8` in Nerd Settings).
+  - Jumping pages or closing the viewer immediately cancels the active `CancellationToken` for stale `P0–P2` tasks and emits `"prefetch-progress"` Tauri events to update `PrefetchBar.tsx`.
 
 ---
 
-## 4. Feature Requirements
+## 4. Authentication & API Integration
 
-### 4.1 Authentication & API Integration
-- Support Pixiv OAuth refresh token flow (`app-api.pixiv.net`) and/or web session cookie (`PHPSESSID` for `www.pixiv.net/ajax/`).
-- Store credentials securely in the OS keychain (`keyring` crate)—no plaintext tokens in config files.
-- Provide a clean settings modal / onboarding screen for entering the token or cookie and testing connectivity.
-- **Custom Lean API Client:** Implement the minimal set of Pixiv endpoints directly on the shared `reqwest` HTTP/2 client (auth refresh, search, illust details, related, bookmarks, comments) using lean `serde` structs rather than pulling in heavy third-party Pixiv wrapper crates. Existing crates (`libpixiv`, `pixiv3-rs`) may be used purely as reference for endpoint URLs and headers.
+### 4.1 External Browser OAuth PKCE + OS Keyring (`src-tauri/src/api/auth.rs`)
+- **Zero In-App Password Entry:** `start_browser_pkce_login` generates a SHA-256 PKCE `code_verifier` / `code_challenge` and opens Pixiv's login URL in the user's system browser.
+- **OS Deep-Link Callback:** `tauri-plugin-deep-link` + `tauri-plugin-single-instance` registers the `pixiv://` scheme (`x-scheme-handler/pixiv` on Linux, Registry on Windows, `CFBundleURLTypes` on macOS). When the browser redirects to `pixiv://account/login?code=...`, `fpixiv` intercepts it, exchanges `code` + `code_verifier` at `oauth.secure.pixiv.net/auth/token`, saves the `refresh_token` in the OS keychain (`keyring`), focuses the main window, and emits `"auth-updated"` (auto-closing `AuthModal` and loading the Home feed).
+- Manual `refresh_token` / `PHPSESSID` entry and a fallback paste box are also available in `AuthModal.tsx`.
 
-### 4.2 Advanced Tag Filtering (AND / OR / NOT Logic)
-- **Visual Query Builder + Raw Text Input:**
-  - `AND`: space-separated or explicit `AND` (e.g., `landscape sunset`)
-  - `OR`: `OR` grouping (e.g., `(cat OR fox)`)
-  - `NOT`: `-tag` exclusion (e.g., `-ai_generated -monochrome`)
-  - Exact tag matching vs. partial match toggle.
-  - Parenthesized grouping with a clean lexer/parser/AST evaluator in Rust.
-- **Hybrid Execution (Server + Client-Side):**
-  - Translate positive base terms into Pixiv's search API query for fast initial results.
-  - Run strict client-side boolean AST evaluation on returned artwork metadata (tags, AI flag, bookmark count, dimensions, aspect ratio, page count, R-18/safe filter).
-  - Persist favorite/preset tag queries locally in SQLite.
-- **Instant Local Filtering:** Toggle filters (Hide AI-generated, Min Bookmarks, Single-page vs. Multi-page only, Aspect ratio: Portrait/Landscape/Square) over already-loaded results with zero extra API calls.
-
-### 4.3 Artwork Viewer UX
-- **Pre-reserved Layout Dimensions:** Always reserve exact image container aspect ratio from API metadata (`width`, `height`) so layout never jumps as images load.
-- **Smooth Pan & Zoom:** GPU-accelerated CSS `transform: translate3d(...) scale(...)` (or `wgpu` quad zoom) with cursor-centered mouse-wheel zoom, double-click toggle (100% / Fit), and drag-to-pan.
-- **Keyboard-First Navigation:**
-  - `ArrowLeft` / `ArrowRight` or `A` / `D`: Previous / Next page (or Prev / Next artwork for single-page posts).
-  - `J` / `K` or `ArrowUp` / `ArrowDown`: Scroll vertical strip or jump between artworks.
-  - `Space`: Toggle Fit-to-Screen vs. 100% zoom.
-  - `F`: Fullscreen / Zen mode (hides all UI chrome).
-  - `O`: Upgrade current image to `original` lossless quality.
-  - `B`: Bookmark / Unbookmark.
-  - `Esc`: Close viewer and return instantly to exact feed scroll position.
-  - `C`: Toggle comments drawer
-- **Multi-Page Prefetch Indicator:** Minimalist floating page counter (`7 / 18`) + thin prefetch progress bar showing per-page cache status (cached vs. pending).
-
-### 4.4 Similar / Related Images
-- When viewing an artwork, lazily query Pixiv's related-artworks endpoint (`illust/related` or AJAX `illust/{id}/recommend/init`).
-- Display similar images in a collapsible bottom drawer or right-hand side panel using the same virtualized thumbnail grid.
-- Prefetch the top 6–8 related thumbnails in the background (`P3` priority) once the main image settles.
-- Clicking a similar artwork pushes it onto a lightweight navigation history stack (`Alt+Left` / mouse Back button returns instantly to the previous artwork with state intact).
-
-### 4.5 Feed & Discovery Views
-- Home / Search results (infinite scroll with background next-page fetch at ~75% scroll depth).
-- Rankings (Daily / Weekly / Monthly) and User Bookmarks.
-- Optional collapsible metadata drawer: Title, Artist (clickable to filter by artist), clickable Tags (click = add as AND, Shift-click = add as NOT, Alt-click = add as OR), Resolution, Bookmark count, and Download button.
-
-### 4.6 Artwork Comments (Lazy-Loaded)
-- Comments are **strictly off the critical path**: never fetch them automatically when opening an artwork or during page prefetching.
-- Fetch comments only when the user opens the collapsible Comments drawer (keyboard shortcut: `C`) using the Pixiv comments endpoint (`v3/illust/comments` on App API or `ajax/illust/{id}/comments/roots` on Web API).
-- Support paginated loading (`next_url` / offset) and render commenter avatars through the existing `pximg://` proxy at `P3` (low) priority.
-- Cache fetched comment pages in an in-memory TTL cache (e.g., 5–10 minutes) so toggling the drawer closed and open is instantaneous.
-- Support read-only viewing in v1 (posting/replying to comments can be added later as an optional v2 feature).
+### 4.2 Lean Custom Pixiv API Client (`src-tauri/src/api/mod.rs`, `normalize.rs`)
+Built directly on the shared `reqwest::Client` (`app-api.pixiv.net`):
+- **Feeds:** Recommended (`/v1/illust/recommended`), Search (`/v1/search/illust` with automatic fallback from `popular_desc` to `date_desc` + client-side bookmark sort for non-Premium accounts), Ranking (`/v1/illust/ranking`), User Bookmarks (`/v1/user/bookmarks/illust`), Related (`/v2/illust/related`), Illust Detail (`/v1/illust/detail`).
+- **Bookmarks:** Add/Delete (`/v2/illust/bookmark/add`, `/v1/illust/bookmark/delete`) with optimistic UI updates.
+- **Cross-Lingual Tag Autocomplete:** `autocomplete_tags` queries **both** `https://www.pixiv.net/rpc/cps.php?keyword=...&lang=en` (translating English/romanized names like `citlali` → `シトラリ`) and `/v2/search/autocomplete` in parallel via `tokio::join!`.
+- **Lazy Comments:** `/v3/illust/comments` is strictly off the critical path, fetched only when opening `CommentsDrawer` (`C`) and cached for 5 minutes in an in-memory `moka` TTL cache.
 
 ---
 
-## 5. Data Models (Rust Structs Overview)
-
-```rust
-pub struct Artwork {
-    pub id: u64,
-    pub title: String,
-    pub user_id: u64,
-    pub user_name: String,
-    pub tags: Vec<Tag>,
-    pub width: u32,
-    pub height: u32,
-    pub page_count: u32,
-    pub pages: Vec<PageUrls>,
-    pub total_bookmarks: u32,
-    pub total_view: u32,
-    pub is_ai_generated: bool,
-    pub is_bookmarked: bool,
-    pub create_date: String,
-}
-
-pub struct PageUrls {
-    pub square_medium: String,
-    pub medium: String,
-    pub large: String,
-    pub original: String,
-}
-
-pub struct Tag {
-    pub name: String,
-    pub translated_name: Option<String>,
-}
-```
+## 5. Boolean Query Engine (`src-tauri/src/query/`)
+- **Lexer & Recursive-Descent Parser (`lexer.rs`, `parser.rs`):**
+  - Supports parentheses `( ... )`, case-insensitive `AND`/`OR`/`NOT`, `-tag` exclusions, quoted phrases `"..."`, and implicit whitespace `AND`.
+  - `extract_server_terms` translates positive branches into Pixiv search syntax (e.g. `(夜蘭 or 申鶴 ) and 行秋` → `(夜蘭 OR 申鶴) 行秋`) while omitting `NOT` subtrees.
+- **Lean ID-Only Local Filter (`evaluator.rs`):**
+  - `filter_artwork_ids_local` receives minimal `ArtworkFilterMeta` (`id`, `tags`, `width`, `height`, `page_count`, `total_bookmarks`, `is_ai_generated`) and returns `Vec<u64>`, cutting IPC payload size by ~98%.
+  - Supports `hide_ai`, `min_bookmarks`, `page_filter` (`all`/`single_page`/`multi_page`), `aspect_ratio` (`all`/`portrait`/`landscape`/`square`), `safety` (`all`/`safe_only`/`r18_only`), `exact_tag_match`, and virtual `ai_generated` tag matching.
+- **SQLite Presets (`presets.rs`):** Persists favorite queries in `queries.sqlite` (WAL mode).
 
 ---
 
-## 6. Project Structure
+## 6. Frontend UX & Features (`src/`)
+- **Startup Splash (`StartupSplash.tsx`):** Greets with `"Welcome back"` (or `"Welcome"` if logged out), cross-fades to `f(px)` → `f(ast) pixiv` with a real-time progress bar driven by pre-decoding the first 16 home-feed thumbnails.
+- **Unified Tabs & Caching (`App.tsx`, `feed.ts`):** `Home` | `Ranking` (custom dark `Dropdown` for `Daily`/`Weekly`/`Monthly`/`Daily R-18`) | `Bookmarks` | `History` (`All Time`/`Past 24 Hours`/`Past Week`/`Past Month`). Tab feeds are cached in a bounded 5-entry `feedCache` for 0ms switching.
+- **Search & Tag Builder (`TagBuilder.tsx`):** Cross-lingual autocomplete dropdown, recent search history (`localStorage`), `Latest`/`Popular`/`Oldest` dark `Dropdown`, collapsible local filter bar, and saved presets. Debounced (`180ms`) local filtering prevents keystroke flicker.
+- **Virtualized Masonry (`VirtualGrid.tsx`):**
+  - `500px` vertical spatial buckets for `O(1)` viewport slicing, `240px` quantized scroll buckets, `1400px` overscan, and `BoundedSet<number>(500)` decode cache.
+  - Pre-reserved aspect-ratio boxes (zero CLS), `50ms` hover-intent `Large` preload, top-right `R-18`/`R-18G`/`AI`/`{N}P` badges, circular bookmark heart, and smooth `280ms`-delayed animated bottom-third tag strip.
+- **Elevated Lightbox Viewer (`Viewer.tsx`, `PrefetchBar.tsx`, `RelatedPanel.tsx`, `CommentsDrawer.tsx`):**
+  - Opens with a `180ms` `viewer-enter` animation over a blurred backdrop (`bg-black/80 backdrop-blur-md`). Clicking above/below the image (not the gaps between side-by-side pages) or pressing `Esc` closes the viewer and restores the exact feed scroll position.
+  - **Side-by-Side Horizontal Multi-Page Strip:** Adjacent pages sit side-by-side (`gap-4`) with click-to-focus, debounced horizontal scroll sync, `5`-page DOM windowing (`currentPage ± 2`) to minimize WebKitGTK bitmap RAM, plus Strip mode toggle.
+  - **Up Next Queue:** `Middle-click`, `Ctrl+Click`, or `+` on any card queues artworks (`viewerQueue`) and pre-warms `Large`; `Queue (N)` toolbar popover + automatic advance on `ArrowRight`/`D`.
+  - **Inline Related Masonry:** Scroll down below the artwork (`1x` zoom) to browse gap-free JS-positioned related artworks, with margin-click dismissal and `Alt+Left` / Mouse Back history stack.
+  - **Pan & Zoom:** `Ctrl+Wheel` / double-click / `Space` (`translate3d` + `scale`), `O` (`Original`), `B` (Bookmark), `C` (Comments), `F` (Zen mode), `180ms` key-repeat throttle.
+- **Settings & Blacklist (`SettingsModal.tsx`, `blacklist.ts`, `ui.ts`):**
+  - **Interface Zoom (`75%–150%`):** Responsive root `rem` scaling (`Ctrl+=` / `Ctrl+-` / `Ctrl+0`) with automatic grid column reflow.
+  - **Blacklisted Tags:** Persistent global tag blacklist with cross-lingual autocomplete suggestions.
+  - **Nerd Settings:** Collapsible section for Prefetch Concurrency (`2–8`), L2 Disk Limit (`1 / 2 / 5 GiB`), live L1/L2 stats, and manual cache eviction.
+- **Native Shell Polish:** Global `contextmenu` suppression (`main.tsx`) and `#0a0a0a` pre-CSS background (`tauri.conf.json`, `index.html`) for zero startup white flash.
+
+---
+
+## 7. Data Models (`src-tauri/src/models.rs`)
+Core normalized structs: `Artwork`, `PageUrls`, `Tag`, `SizeTier` (`square_medium`, `medium`, `large`, `original`), `CacheKey`, `CachedImage`, `Comment`, `PaginatedArtworks`, `PaginatedComments`, `AuthStatus`, `SearchParams`.
+
+---
+
+## 8. Project Structure
 ```text
 fpixiv/
+├── assets/                     # Brand icons and light/dark wordmarks
 ├── src-tauri/
-│   ├── src/
-│   │   ├── main.rs
-│   │   ├── api/            # Pixiv client, auth/keyring, search, related endpoints
-│   │   ├── cache/          # L1 moka LRU, L2 SQLite + disk blobs, eviction worker
-│   │   ├── proxy/          # pximg:// protocol handler, HTTP/2 client, singleflight
-│   │   ├── prefetch/       # Priority queue (P0-P3), semaphore, cancellation tokens
-│   │   ├── query/          # Boolean AND/OR/NOT tag lexer, parser, AST evaluator
-│   │   └── commands.rs     # Tauri IPC commands exposed to frontend
-│   └── Cargo.toml
+│   ├── Cargo.toml              # Tauri v2, reqwest, moka, rusqlite, keyring, deep-link
+│   ├── tauri.conf.json         # Window #0a0a0a bg, pximg: CSP, pixiv:// deep-link scheme
+│   └── src/
+│       ├── lib.rs              # AppState, plugins, pximg:// registration, startup warmup
+│       ├── models.rs           # Core data models
+│       ├── error.rs            # Unified AppError enum
+│       ├── commands.rs         # Tauri IPC commands
+│       ├── api/                # auth.rs (keyring + PKCE), normalize.rs, mod.rs
+│       ├── cache/              # l1.rs (moka), l2.rs (rusqlite WAL + eviction), mod.rs
+│       ├── proxy/              # client.rs (HTTP/2), singleflight.rs, mod.rs (pximg://)
+│       ├── prefetch/           # mod.rs (P0-P3 BinaryHeap, Semaphore, CancellationToken)
+│       └── query/              # lexer.rs, parser.rs, evaluator.rs, presets.rs, mod.rs
 └── src/
-    ├── components/
-    │   ├── VirtualGrid.tsx # Virtualized masonry/justified feed
-    │   ├── Viewer.tsx      # Single-page & continuous strip viewer + pan/zoom
-    │   ├── PrefetchBar.tsx # Thin visual cache indicator for multi-page posts
-    │   ├── TagBuilder.tsx  # Visual + text AND/OR/NOT filter bar
-    │   └── RelatedPanel.tsx
-    ├── stores/             # SolidJS signals/stores (feed, viewer, settings)
-    └── App.tsx
+    ├── App.tsx
+    ├── main.tsx
+    ├── index.css
+    ├── components/             # AuthModal, CommentsDrawer, Dropdown, PrefetchBar,
+    │                           # ProgressiveImage, RelatedPanel, SettingsModal,
+    │                           # StartupSplash, TagBuilder, Viewer, VirtualGrid
+    ├── stores/                 # auth, blacklist, feed, history, query, types, ui, viewer
+    └── utils/                  # artwork.ts, lruSet.ts, pximg.ts
 ```
 
 ---
 
-## 7. Implementation Milestones (For the AI Agent)
-1. **Phase 1 (Core Pipeline):** Set up Tauri v2 + Rust HTTP/2 client with `Referer` header, `pximg://` custom protocol, singleflight deduplication, and L1/L2 caching.
-2. **Phase 2 (API & Auth):** Implement OS keyring auth storage, Pixiv search/bookmark/related API wrappers, and data normalization.
-3. **Phase 3 (Boolean Query Engine):** Build the Rust AND/OR/NOT/parentheses tag parser and client-side AST evaluator with unit tests.
-4. **Phase 4 (Virtual Grid & Viewer):** Build the virtualized feed grid with instant `medium` -> `large` progressive decoding and zero-CLS aspect ratio boxes.
-5. **Phase 5 (Multi-Page Prefetcher):** Implement the `P0–P3` priority queue with cancellation, keyboard navigation, zoom/pan, and the visual cache progress bar.
-6. **Phase 6 (Polish):** Add related images panel, navigation history stack, settings UI (cache limits, concurrency), and performance profiling (aim for smooth 60–120fps scrolling with 500+ items loaded).
+## 9. Verification
+- Frontend: `npm run build` (`tsc --noEmit && vite build`)
+- Backend: `cargo check --manifest-path src-tauri/Cargo.toml` and `cargo test --manifest-path src-tauri/Cargo.toml` (**21 unit tests** covering L1/L2 cache & LRU eviction, singleflight deduplication, `pximg://` URI parsing/MIME, OAuth headers/PKCE code extraction, API normalization, boolean query AST/server translation/presets, and `P0–P3` prefetcher windowing & heap ordering).
