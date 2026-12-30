@@ -3,6 +3,7 @@ import { Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 interface StartupSplashProps {
   ready: boolean;
   progress?: number; // 0..1
+  isLoggedIn?: boolean;
 }
 
 export function StartupSplash(props: StartupSplashProps) {
@@ -67,7 +68,7 @@ export function StartupSplash(props: StartupSplashProps) {
         }}
       >
         <div class="relative flex flex-col items-center justify-center gap-4 min-h-[4.5rem]">
-          {/* Stage 1: Welcome back */}
+          {/* Stage 1: Welcome / Welcome back */}
           <div
             class="absolute inset-x-0 top-0 flex justify-center text-xl font-medium tracking-wide text-neutral-200 select-none transition-all duration-300 ease-out"
             classList={{
@@ -76,7 +77,7 @@ export function StartupSplash(props: StartupSplashProps) {
                 stage() !== "welcome",
             }}
           >
-            Welcome back
+            {props.isLoggedIn ? "Welcome back" : "Welcome"}
           </div>
 
           {/* Stage 2 -> 3: f(px) morphing into f(ast) pixiv + progress bar */}

@@ -286,6 +286,7 @@ export function App() {
       <SettingsModal open={settingsOpen()} onClose={() => setSettingsOpen(false)} />
       <StartupSplash
         ready={splashReady()}
+        isLoggedIn={authStatus().has_refresh_token || authStatus().is_authenticated}
         progress={
           authStatus().has_refresh_token ? preloadProgress() : bootChecked() ? 1 : 0.3
         }
