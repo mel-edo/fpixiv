@@ -337,6 +337,20 @@ pub fn prefetch_low_priority(state: State<'_, AppState>, items: Vec<LowPriorityI
 }
 
 #[tauri::command]
+pub fn prefetch_hover(state: State<'_, AppState>, items: Vec<LowPriorityItem>) {
+    let mapped = items
+        .into_iter()
+        .map(|it| (CacheKey::new(it.illust_id, it.page_index, it.tier), it.url))
+        .collect();
+    state.prefetcher.enqueue_hover_prefetch(mapped);
+}
+
+#[tauri::command]
+pub fn cancel_hover_prefetch(state: State<'_, AppState>) {
+    state.prefetcher.cancel_hover_prefetch();
+}
+
+#[tauri::command]
 pub async fn run_cache_eviction(state: State<'_, AppState>) -> Result<usize, String> {
     state.proxy.cache.l1.invalidate_all();
     state

@@ -215,7 +215,7 @@ function GridCard(props: GridCardProps) {
     const page0 = props.card.artwork.pages[0];
     if (page0?.large) {
       hoverTimer = setTimeout(() => {
-        void invoke("prefetch_low_priority", {
+        void invoke("prefetch_hover", {
           items: [
             {
               illust_id: props.card.artwork.id,
@@ -243,6 +243,7 @@ function GridCard(props: GridCardProps) {
       tagTimer = undefined;
     }
     setShowTags(false);
+    void invoke("cancel_hover_prefetch");
   };
 
   onCleanup(handleMouseLeave);

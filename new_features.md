@@ -14,7 +14,7 @@
 - [x] **Cancel in-flight downloads.** The token is checked before a fetch starts, not during `get_or_fetch`, so stale tasks keep their slots.
   - Run each shared fetch in its own task and abort it only when no waiters remain.
   - A cancelled prefetch must never fail a UI request waiting on the same singleflight key.
-- [ ] **Fix hover preload priority.** It is P3 and FIFO, behind feed thumbnails that are never cancelled.
+- [x] **Fix hover preload priority.** It is P3 and FIFO, behind feed thumbnails that are never cancelled.
   - Give hover its own higher priority.
   - Add a cancel command and call it on mouse leave.
 - [ ] **Acquire the permit before popping the heap**, so a newer P0 can't wait behind an already-popped P3 task.

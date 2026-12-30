@@ -258,19 +258,11 @@ mod tests {
         let cancel = CancellationToken::new();
         let completed = Arc::new(AtomicBool::new(false));
 
-        struct DropFlag(Arc<AtomicBool>);
-        impl Drop for DropFlag {
-            fn drop(&mut self) {
-                // Only confirms task dropped; `completed` stays false if aborted before end.
-            }
-        }
-
         let sf1 = sf.clone();
         let c1 = cancel.clone();
         let comp = Arc::clone(&completed);
         let handle = tokio::spawn(async move {
             sf1.do_work_cancellable("777_p0_large", c1, move || async move {
-                let _flag = DropFlag(Arc::clone(&comp));
                 sleep(Duration::from_millis(200)).await;
                 comp.store(true, Ordering::SeqCst);
                 Ok(CachedImage {

@@ -14,10 +14,11 @@ pub const DEFAULT_PREFETCH_CONCURRENCY: usize = 6;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Priority {
-    P0 = 0, // Critical: currently visible page
-    P1 = 1, // High: n+1, n+2, n-1
-    P2 = 2, // Normal: n+3..n+6 (or remaining pages if <= 20 pages)
-    P3 = 3, // Low: feed thumbnails & related artworks
+    P0 = 0,    // Critical: currently visible page
+    Hover = 1, // Hover-intent preload (higher than P1/P2/P3)
+    P1 = 2,    // High: n+1, n+2, n+3, n-1
+    P2 = 3,    // Normal: n+4..n+10 (or remaining pages if <= 30 pages)
+    P3 = 4,    // Low: feed thumbnails & related artworks
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -73,6 +74,7 @@ pub struct PrefetchManager {
     notify: Arc<Notify>,
     seq: AtomicU64,
     active_post_token: Mutex<Option<CancellationToken>>,
+    active_hover_token: Mutex<Option<CancellationToken>>,
     on_progress: RwLock<Option<ProgressCallback>>,
 }
 
@@ -87,6 +89,7 @@ impl PrefetchManager {
             notify: Arc::new(Notify::new()),
             seq: AtomicU64::new(0),
             active_post_token: Mutex::new(None),
+            active_hover_token: Mutex::new(None),
             on_progress: RwLock::new(None),
         });
         manager
@@ -266,6 +269,51 @@ impl PrefetchManager {
         }
     }
 
+    /// Cancels any previous hover preload and enqueues `items` at `Priority::Hover`.
+    pub fn enqueue_hover_prefetch(&self, items: Vec<(CacheKey, String)>) {
+        let new_token = CancellationToken::new();
+        {
+            let mut guard = self
+                .active_hover_token
+                .lock()
+                .expect("active_hover_token poisoned");
+            if let Some(prev) = guard.replace(new_token.clone()) {
+                prev.cancel();
+            }
+        }
+        if items.is_empty() {
+            return;
+        }
+        {
+            let mut heap = self.queue.lock().expect("prefetch heap poisoned");
+            for (key, url) in items {
+                if url.is_empty() {
+                    continue;
+                }
+                let seq = self.seq.fetch_add(1, AtomicOrdering::Relaxed);
+                heap.push(PrefetchTask {
+                    priority: Priority::Hover,
+                    seq,
+                    key,
+                    url,
+                    cancel: new_token.clone(),
+                });
+            }
+        }
+        self.notify.notify_one();
+    }
+
+    /// Cancels any active hover preload (called on mouse leave / blur).
+    pub fn cancel_hover_prefetch(&self) {
+        let mut guard = self
+            .active_hover_token
+            .lock()
+            .expect("active_hover_token poisoned");
+        if let Some(prev) = guard.take() {
+            prev.cancel();
+        }
+    }
+
     /// Enqueues `P3` (low-priority) background tasks for feed thumbnails or related artworks.
     pub fn enqueue_low_priority(&self, items: Vec<(CacheKey, String)>) {
         if items.is_empty() {
@@ -410,10 +458,18 @@ mod tests {
             seq: 3,
             key: CacheKey::new(1, 0, SizeTier::Large),
             url: String::new(),
+            cancel: cancel.clone(),
+        });
+        heap.push(PrefetchTask {
+            priority: Priority::Hover,
+            seq: 4,
+            key: CacheKey::new(2, 0, SizeTier::Large),
+            url: String::new(),
             cancel,
         });
 
         assert_eq!(heap.pop().unwrap().priority, Priority::P0);
+        assert_eq!(heap.pop().unwrap().priority, Priority::Hover);
         assert_eq!(heap.pop().unwrap().priority, Priority::P1);
         assert_eq!(heap.pop().unwrap().priority, Priority::P3);
     }
