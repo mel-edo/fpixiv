@@ -23,7 +23,7 @@
 
 ## 2. Speed wins
 
-- [ ] **Remove the splash minimum** (currently 1.55 s plus the fade), so it leaves as soon as the app is ready.
+- [x] **Remove the splash minimum** (currently 1.55 s plus the fade), so it leaves as soon as the app is ready.
 - [ ] **Instant launch.** Save the last feed's JSON, render it immediately, then refresh in the background. Key it to the account and clear it on logout.
 - [ ] **Keep a running L2 size total** instead of running `SUM(size_bytes)` on every write. Update it on insert, replace and delete.
 

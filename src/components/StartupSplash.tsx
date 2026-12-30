@@ -10,18 +10,14 @@ export function StartupSplash(props: StartupSplashProps) {
   const [stage, setStage] = createSignal<"welcome" | "fpx" | "expanded">(
     "welcome",
   );
-  const [minElapsed, setMinElapsed] = createSignal(false);
   const [maxElapsed, setMaxElapsed] = createSignal(false);
   const [barPercent, setBarPercent] = createSignal(8);
   const [fadingOut, setFadingOut] = createSignal(false);
   const [visible, setVisible] = createSignal(true);
 
   onMount(() => {
-    // Stage 1: "Welcome back" masks initial auth + API + image preload
-    const tFpx = setTimeout(() => setStage("fpx"), 520);
-    // Stage 2 -> 3: Hold f(px) briefly, then morph into f(ast) pixiv
-    const tExpand = setTimeout(() => setStage("expanded"), 920);
-    const tMin = setTimeout(() => setMinElapsed(true), 1550);
+    const tFpx = setTimeout(() => setStage("fpx"), 220);
+    const tExpand = setTimeout(() => setStage("expanded"), 480);
     const tMax = setTimeout(() => setMaxElapsed(true), 3800);
 
     const interval = setInterval(() => {
@@ -31,7 +27,7 @@ export function StartupSplash(props: StartupSplashProps) {
         : Math.max(20, Math.min(96, Math.round((props.progress ?? 0.2) * 100)));
       setBarPercent((cur) => {
         if (cur >= target) return cur;
-        const step = Math.max(1, Math.ceil((target - cur) * 0.25));
+        const step = Math.max(1, Math.ceil((target - cur) * 0.3));
         return Math.min(100, cur + step);
       });
     }, 45);
@@ -39,7 +35,6 @@ export function StartupSplash(props: StartupSplashProps) {
     onCleanup(() => {
       clearTimeout(tFpx);
       clearTimeout(tExpand);
-      clearTimeout(tMin);
       clearTimeout(tMax);
       clearInterval(interval);
     });
@@ -47,14 +42,11 @@ export function StartupSplash(props: StartupSplashProps) {
 
   createEffect(() => {
     if (!visible() || fadingOut()) return;
-    if ((minElapsed() && props.ready) || maxElapsed()) {
+    if (props.ready || maxElapsed()) {
       setBarPercent(100);
-      const tFade = setTimeout(() => setFadingOut(true), 160);
-      const tHide = setTimeout(() => setVisible(false), 380);
-      onCleanup(() => {
-        clearTimeout(tFade);
-        clearTimeout(tHide);
-      });
+      setFadingOut(true);
+      const tHide = setTimeout(() => setVisible(false), 180);
+      onCleanup(() => clearTimeout(tHide));
     }
   });
 
