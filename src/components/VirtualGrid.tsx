@@ -65,12 +65,18 @@ export function VirtualGrid(props: VirtualGridProps) {
       setViewportHeight(containerRef.clientHeight);
     };
 
+    const onWindowBlur = () => {
+      void invoke("cancel_hover_prefetch");
+    };
+
     updateSize();
     const ro = new ResizeObserver(updateSize);
     ro.observe(containerRef);
+    window.addEventListener("blur", onWindowBlur);
 
     onCleanup(() => {
       ro.disconnect();
+      window.removeEventListener("blur", onWindowBlur);
       if (rafId !== null) cancelAnimationFrame(rafId);
     });
   });
@@ -249,20 +255,24 @@ function GridCard(props: GridCardProps) {
 
   const handleMouseEnter = () => {
     const art = artwork();
-    const page0 = art.pages[0];
-    if (page0?.large) {
+    const hoverItems = art.pages
+      .slice(0, art.page_count > 1 ? 3 : 1)
+      .flatMap((p, pageIdx) =>
+        p.large
+          ? [
+              {
+                illust_id: art.id,
+                page_index: pageIdx,
+                tier: "large",
+                url: p.large,
+              },
+            ]
+          : [],
+      );
+    if (hoverItems.length > 0) {
       hoverTimer = setTimeout(() => {
-        void invoke("prefetch_hover", {
-          items: [
-            {
-              illust_id: art.id,
-              page_index: 0,
-              tier: "large",
-              url: page0.large,
-            },
-          ],
-        });
-      }, 50);
+        void invoke("prefetch_hover", { items: hoverItems });
+      }, 90);
     }
 
     tagTimer = setTimeout(() => {
