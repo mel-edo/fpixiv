@@ -5,6 +5,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Instant;
 use tauri::http::{header, Request, Response, StatusCode};
+use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 use url::Url;
 
@@ -41,7 +42,23 @@ impl ImageProxy {
 
     /// Resolves an image via `L1 -> L2 -> Network (singleflight-deduplicated)`.
     pub async fn get_or_fetch(&self, key: &CacheKey, upstream_url: &str) -> AppResult<CachedImage> {
-        let (img, _) = self.get_or_fetch_with_source(key, upstream_url).await?;
+        let (img, _) = self
+            .get_or_fetch_with_source_cancellable(key, upstream_url, CancellationToken::new())
+            .await?;
+        Ok(img)
+    }
+
+    /// Cancellable variant used by the prefetcher so cancelled tasks release slots immediately
+    /// without failing any UI waiter sharing the same singleflight key.
+    pub async fn get_or_fetch_cancellable(
+        &self,
+        key: &CacheKey,
+        upstream_url: &str,
+        cancel: CancellationToken,
+    ) -> AppResult<CachedImage> {
+        let (img, _) = self
+            .get_or_fetch_with_source_cancellable(key, upstream_url, cancel)
+            .await?;
         Ok(img)
     }
 
@@ -51,7 +68,20 @@ impl ImageProxy {
         key: &CacheKey,
         upstream_url: &str,
     ) -> AppResult<(CachedImage, CacheHitSource)> {
+        self.get_or_fetch_with_source_cancellable(key, upstream_url, CancellationToken::new())
+            .await
+    }
+
+    async fn get_or_fetch_with_source_cancellable(
+        &self,
+        key: &CacheKey,
+        upstream_url: &str,
+        cancel: CancellationToken,
+    ) -> AppResult<(CachedImage, CacheHitSource)> {
         let started = Instant::now();
+        if cancel.is_cancelled() {
+            return Err(AppError::SingleflightCancelled);
+        }
         if let Some((hit, source)) = self.cache.get_with_source(key).await? {
             info!(
                 key = %key.as_storage_key(),
@@ -71,7 +101,7 @@ impl ImageProxy {
 
         let img = self
             .singleflight
-            .do_work(&storage_key, move || async move {
+            .do_work_cancellable(&storage_key, cancel, move || async move {
                 // Re-check cache in case a previous flight just populated it.
                 if let Some(hit) = cache.get(&key_owned).await? {
                     return Ok(hit);

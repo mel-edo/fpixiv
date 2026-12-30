@@ -154,7 +154,7 @@ impl PrefetchManager {
                     }
                     if mgr_clone
                         .proxy
-                        .get_or_fetch(&task.key, &task.url)
+                        .get_or_fetch_cancellable(&task.key, &task.url, task.cancel.clone())
                         .await
                         .is_ok()
                     {
