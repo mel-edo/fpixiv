@@ -66,17 +66,17 @@ export function PrefetchBar(props: PrefetchBarProps) {
 
   return (
     <Show when={props.pageCount > 1}>
-      <div class="pointer-events-auto flex flex-col items-center gap-1 rounded-lg border border-white/10 bg-black/40 px-2.5 py-1 backdrop-blur-sm opacity-35 hover:opacity-95 transition-opacity duration-150">
-        <div class="flex items-center gap-2 text-[10px] font-mono text-neutral-400 leading-none">
+      <div class="group pointer-events-auto flex origin-bottom scale-95 flex-col items-center gap-1 rounded-lg border border-white/10 bg-black/50 px-2.5 py-1 backdrop-blur-sm opacity-60 transition-all duration-200 ease-out hover:scale-110 hover:border-neutral-700 hover:bg-neutral-900/95 hover:opacity-100 hover:shadow-xl">
+        <div class="flex items-center gap-2 text-[10px] font-mono text-neutral-300 leading-none transition-colors group-hover:text-white">
           <span>
             {props.currentPage + 1}/{props.pageCount}
           </span>
-          <span class="text-neutral-500">
+          <span class="text-neutral-400 group-hover:text-neutral-300">
             {cachedCount()}/{props.pageCount} cached
           </span>
         </div>
 
-        <div class="flex h-1 w-36 gap-0.5 overflow-hidden rounded-full bg-white/10">
+        <div class="flex h-1 w-36 gap-0.5 overflow-hidden rounded-full bg-white/15 transition-all duration-200 group-hover:h-1.5">
           <For each={Array.from({ length: props.pageCount }, (_, i) => i)}>
             {(idx) => {
               const isCurrent = () => idx === props.currentPage;
@@ -88,9 +88,9 @@ export function PrefetchBar(props: PrefetchBarProps) {
                   title={`Page ${idx + 1}${isCached() ? " (cached)" : " (pending)"}`}
                   class="h-full flex-1 transition-colors"
                   classList={{
-                    "bg-white/85": isCurrent(),
-                    "bg-sky-400/50": !isCurrent() && isCached(),
-                    "bg-white/15 hover:bg-white/30":
+                    "bg-white/90 group-hover:bg-white": isCurrent(),
+                    "bg-sky-400/60 group-hover:bg-sky-400/85": !isCurrent() && isCached(),
+                    "bg-white/15 hover:bg-white/35":
                       !isCurrent() && !isCached(),
                   }}
                 />
