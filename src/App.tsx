@@ -117,6 +117,19 @@ export function App() {
     if (crossfadeCleanupTimer !== undefined) clearTimeout(crossfadeCleanupTimer);
   });
 
+  const handleReload = () => {
+    if (feedLoading()) return;
+    if (queryText().trim() || feedMode() === "search") {
+      setQueryText("");
+      setQueryError(null);
+      void loadFeed("recommended", true);
+      return;
+    }
+    if (feedMode() !== "history") {
+      void loadFeed(feedMode(), true);
+    }
+  };
+
   onMount(async () => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
@@ -131,9 +144,7 @@ export function App() {
         applyUiZoom(100);
       } else if (e.key.toLowerCase() === "r" && !e.shiftKey) {
         e.preventDefault();
-        if (feedMode() !== "history" && !feedLoading()) {
-          void loadFeed(feedMode(), true);
-        }
+        handleReload();
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -207,12 +218,10 @@ export function App() {
               </For>
             </nav>
 
-            <Show when={feedMode() === "recommended"}>
+            <Show when={feedMode() === "recommended" || feedMode() === "search"}>
               <button
                 type="button"
-                onClick={() => {
-                  if (!feedLoading()) void loadFeed("recommended", true);
-                }}
+                onClick={handleReload}
                 disabled={feedLoading()}
                 title={
                   pendingHomeFeed()
