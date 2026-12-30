@@ -1,18 +1,45 @@
-import { createSignal } from "solid-js";
+import { createEffect, createSignal } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import type { LocalFilters, QueryPreset } from "./types";
 
-const [queryText, setQueryText] = createSignal("");
-const [queryError, setQueryError] = createSignal<string | null>(null);
-const [presets, setPresets] = createSignal<QueryPreset[]>([]);
+const LOCAL_FILTERS_KEY = "fpixiv_local_filters";
 
-const [localFilters, setLocalFilters] = createSignal<LocalFilters>({
+const DEFAULT_LOCAL_FILTERS: LocalFilters = {
   hide_ai: false,
   min_bookmarks: null,
   page_filter: "all",
   aspect_ratio: "all",
   safety: "all",
   exact_tag_match: false,
+};
+
+function loadLocalFilters(): LocalFilters {
+  try {
+    const raw = localStorage.getItem(LOCAL_FILTERS_KEY);
+    if (!raw) return { ...DEFAULT_LOCAL_FILTERS };
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object"
+      ? { ...DEFAULT_LOCAL_FILTERS, ...parsed }
+      : { ...DEFAULT_LOCAL_FILTERS };
+  } catch {
+    return { ...DEFAULT_LOCAL_FILTERS };
+  }
+}
+
+const [queryText, setQueryText] = createSignal("");
+const [queryError, setQueryError] = createSignal<string | null>(null);
+const [presets, setPresets] = createSignal<QueryPreset[]>([]);
+
+const [localFilters, setLocalFilters] = createSignal<LocalFilters>(
+  loadLocalFilters(),
+);
+
+createEffect(() => {
+  try {
+    localStorage.setItem(LOCAL_FILTERS_KEY, JSON.stringify(localFilters()));
+  } catch {
+    // ignore storage errors
+  }
 });
 
 export async function loadPresets() {

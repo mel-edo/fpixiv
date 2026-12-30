@@ -93,8 +93,10 @@ export function TagBuilder(props: TagBuilderProps) {
   let inputRef: HTMLInputElement | undefined;
   let optionRefs: (HTMLButtonElement | undefined)[] = [];
   let acTimer: ReturnType<typeof setTimeout> | undefined;
+  let liveSearchTimer: ReturnType<typeof setTimeout> | undefined;
   let acRunId = 0;
   let skipNextAutocomplete = false;
+  let lastSubmittedQuery = "";
   const [acEmpty, setAcEmpty] = createSignal(false);
 
   onMount(() => {
@@ -115,7 +117,10 @@ export function TagBuilder(props: TagBuilderProps) {
       }
     };
     window.addEventListener("keydown", onGlobalKeyDown);
-    onCleanup(() => window.removeEventListener("keydown", onGlobalKeyDown));
+    onCleanup(() => {
+      window.removeEventListener("keydown", onGlobalKeyDown);
+      if (liveSearchTimer !== undefined) clearTimeout(liveSearchTimer);
+    });
   });
 
   createEffect(() => {
@@ -229,6 +234,8 @@ export function TagBuilder(props: TagBuilderProps) {
     setActiveIdx(-1);
     inputRef?.focus();
     const trimmed = replaced.trim();
+    if (liveSearchTimer !== undefined) clearTimeout(liveSearchTimer);
+    lastSubmittedQuery = trimmed;
     recordSearchHistory(trimmed);
     props.onSearch(trimmed);
   };
@@ -256,6 +263,7 @@ export function TagBuilder(props: TagBuilderProps) {
   const handleSubmit = async (e: Event) => {
     e.preventDefault();
     if (acTimer !== undefined) clearTimeout(acTimer);
+    if (liveSearchTimer !== undefined) clearTimeout(liveSearchTimer);
     acRunId++;
     setDropdownOpen(false);
     setFocused(false);
@@ -275,6 +283,7 @@ export function TagBuilder(props: TagBuilderProps) {
       // ignore alias expansion errors
     }
 
+    lastSubmittedQuery = finalQuery.trim();
     recordSearchHistory(finalQuery);
     props.onSearch(finalQuery);
   };
@@ -303,8 +312,24 @@ export function TagBuilder(props: TagBuilderProps) {
             onInput={(e) => {
               const val = e.currentTarget.value;
               setQueryText(val);
-              if (!val.trim() && feedMode() === "search") {
-                void loadFeed("recommended");
+              if (liveSearchTimer !== undefined) clearTimeout(liveSearchTimer);
+              const trimmed = val.trim();
+              if (!trimmed) {
+                lastSubmittedQuery = "";
+                if (feedMode() === "search") {
+                  void loadFeed("recommended");
+                }
+                return;
+              }
+              if (
+                feedMode() === "search" &&
+                trimmed !== lastSubmittedQuery &&
+                !/(\s+(and|or|not)|-|\()$/i.test(trimmed)
+              ) {
+                liveSearchTimer = setTimeout(() => {
+                  lastSubmittedQuery = trimmed;
+                  props.onSearch(trimmed);
+                }, 420);
               }
             }}
             onKeyDown={handleInputKeyDown}
@@ -459,6 +484,8 @@ export function TagBuilder(props: TagBuilderProps) {
                           setDropdownOpen(false);
                           setSuggestions([]);
                           inputRef?.blur();
+                          if (liveSearchTimer !== undefined) clearTimeout(liveSearchTimer);
+                          lastSubmittedQuery = term.trim();
                           recordSearchHistory(term);
                           props.onSearch(term);
                         }}
