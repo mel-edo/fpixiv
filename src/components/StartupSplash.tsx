@@ -10,24 +10,27 @@ export function StartupSplash(props: StartupSplashProps) {
   const [stage, setStage] = createSignal<"welcome" | "fpx" | "expanded">(
     "welcome",
   );
+  const [animDone, setAnimDone] = createSignal(false);
   const [maxElapsed, setMaxElapsed] = createSignal(false);
   const [barPercent, setBarPercent] = createSignal(8);
   const [fadingOut, setFadingOut] = createSignal(false);
   const [visible, setVisible] = createSignal(true);
 
   onMount(() => {
-    const tFpx = setTimeout(() => setStage("fpx"), 220);
-    const tExpand = setTimeout(() => setStage("expanded"), 480);
-    const tMax = setTimeout(() => setMaxElapsed(true), 3800);
+    const tFpx = setTimeout(() => setStage("fpx"), 420);
+    const tExpand = setTimeout(() => setStage("expanded"), 720);
+    const tDone = setTimeout(() => setAnimDone(true), 1150);
+    const tMax = setTimeout(() => setMaxElapsed(true), 3500);
 
     const interval = setInterval(() => {
       if (fadingOut()) return;
-      const target = props.ready
-        ? 100
-        : Math.max(20, Math.min(96, Math.round((props.progress ?? 0.2) * 100)));
+      const target =
+        animDone() && props.ready
+          ? 100
+          : Math.max(20, Math.min(96, Math.round((props.progress ?? 0.35) * 100)));
       setBarPercent((cur) => {
         if (cur >= target) return cur;
-        const step = Math.max(1, Math.ceil((target - cur) * 0.3));
+        const step = Math.max(1, Math.ceil((target - cur) * 0.28));
         return Math.min(100, cur + step);
       });
     }, 45);
@@ -35,6 +38,7 @@ export function StartupSplash(props: StartupSplashProps) {
     onCleanup(() => {
       clearTimeout(tFpx);
       clearTimeout(tExpand);
+      clearTimeout(tDone);
       clearTimeout(tMax);
       clearInterval(interval);
     });
@@ -42,11 +46,14 @@ export function StartupSplash(props: StartupSplashProps) {
 
   createEffect(() => {
     if (!visible() || fadingOut()) return;
-    if (props.ready || maxElapsed()) {
+    if ((animDone() && props.ready) || maxElapsed()) {
       setBarPercent(100);
-      setFadingOut(true);
-      const tHide = setTimeout(() => setVisible(false), 180);
-      onCleanup(() => clearTimeout(tHide));
+      const tFade = setTimeout(() => setFadingOut(true), 120);
+      const tHide = setTimeout(() => setVisible(false), 320);
+      onCleanup(() => {
+        clearTimeout(tFade);
+        clearTimeout(tHide);
+      });
     }
   });
 
