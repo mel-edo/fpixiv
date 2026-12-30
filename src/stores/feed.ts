@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Artwork, PaginatedArtworks, SearchSort } from "./types";
 import { localFilters, queryText, setQueryError } from "./query";
 import { blacklistedTags, isArtworkBlacklisted } from "./blacklist";
+import { setActiveArtwork } from "./viewer";
 import { authStatus } from "./auth";
 import {
   filterHistoryByRange,
@@ -523,18 +524,19 @@ export async function loadMoreFeed() {
 
 export async function toggleBookmark(artwork: Artwork) {
   const nextState = !artwork.is_bookmarked;
-  const updateList = (list: Artwork[]) =>
-    list.map((a) =>
-      a.id === artwork.id
-        ? {
-            ...a,
-            is_bookmarked: nextState,
-            total_bookmarks: Math.max(0, a.total_bookmarks + (nextState ? 1 : -1)),
-          }
-        : a,
-    );
+  const nextCount = Math.max(0, artwork.total_bookmarks + (nextState ? 1 : -1));
+  const updateArt = (a: Artwork): Artwork =>
+    a.id === artwork.id
+      ? {
+          ...a,
+          is_bookmarked: nextState,
+          total_bookmarks: nextCount,
+        }
+      : a;
+  const updateList = (list: Artwork[]) => list.map(updateArt);
 
   setRawArtworks(updateList);
+  setActiveArtwork((cur) => (cur ? updateArt(cur) : cur));
   for (const [k, cached] of feedCache.entries()) {
     feedCache.set(k, { ...cached, items: updateList(cached.items) });
   }
@@ -545,17 +547,17 @@ export async function toggleBookmark(artwork: Artwork) {
       bookmarked: nextState,
     });
   } catch (err) {
-    const revertList = (list: Artwork[]) =>
-      list.map((a) =>
-        a.id === artwork.id
-          ? {
-              ...a,
-              is_bookmarked: artwork.is_bookmarked,
-              total_bookmarks: artwork.total_bookmarks,
-            }
-          : a,
-      );
+    const revertArt = (a: Artwork): Artwork =>
+      a.id === artwork.id
+        ? {
+            ...a,
+            is_bookmarked: artwork.is_bookmarked,
+            total_bookmarks: artwork.total_bookmarks,
+          }
+        : a;
+    const revertList = (list: Artwork[]) => list.map(revertArt);
     setRawArtworks(revertList);
+    setActiveArtwork((cur) => (cur ? revertArt(cur) : cur));
     for (const [k, cached] of feedCache.entries()) {
       feedCache.set(k, { ...cached, items: revertList(cached.items) });
     }
