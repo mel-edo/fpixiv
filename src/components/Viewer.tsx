@@ -130,7 +130,12 @@ export function Viewer(props: ViewerProps) {
 
     const idx = props.artworks.findIndex((a) => a.id === art.id);
     if (idx >= 0) {
-      const neighbors = [props.artworks[idx + 1], props.artworks[idx - 1]]
+      const neighbors = [
+        props.artworks[idx + 1],
+        props.artworks[idx + 2],
+        props.artworks[idx + 3],
+        props.artworks[idx - 1],
+      ]
         .filter((n): n is Artwork => Boolean(n?.pages[0]?.large))
         .map((n) => ({
           illust_id: n.id,
@@ -191,6 +196,8 @@ export function Viewer(props: ViewerProps) {
     }
   };
 
+  let lastNavAt = 0;
+
   onMount(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -217,16 +224,22 @@ export function Viewer(props: ViewerProps) {
           break;
         case "ArrowLeft":
         case "a":
-        case "A":
+        case "A": {
           e.preventDefault();
+          if (e.repeat && performance.now() - lastNavAt < 180) return;
+          lastNavAt = performance.now();
           goPrev();
           break;
+        }
         case "ArrowRight":
         case "d":
-        case "D":
+        case "D": {
           e.preventDefault();
+          if (e.repeat && performance.now() - lastNavAt < 180) return;
+          lastNavAt = performance.now();
           goNext();
           break;
+        }
         case " ":
           e.preventDefault();
           toggleFitZoom();
@@ -603,7 +616,7 @@ export function Viewer(props: ViewerProps) {
                   </Show>
                 }
               >
-                {/* Horizontal side-by-side multi-page strip (click any adjacent page to focus) */}
+                {/* Horizontal side-by-side multi-page strip: hugging image height so above/below clicks close viewer, while gaps between images do not */}
                 <div
                   ref={hScrollRef}
                   onScroll={() => {
@@ -639,9 +652,9 @@ export function Viewer(props: ViewerProps) {
                     }, 120);
                   }}
                   onClick={(e) => {
-                    if (e.target === e.currentTarget) closeViewer();
+                    e.stopPropagation();
                   }}
-                  class="flex h-full w-full items-center gap-4 overflow-x-auto overflow-y-hidden px-[14vw]"
+                  class="flex max-h-[calc(100vh-4.5rem)] w-full items-center gap-4 overflow-x-auto overflow-y-hidden px-[14vw]"
                 >
                   <For each={artwork().pages}>
                     {(pageUrls, idx) => (
@@ -655,7 +668,7 @@ export function Viewer(props: ViewerProps) {
                             setCurrentPage(idx());
                           }
                         }}
-                        class="flex h-[calc(100vh-4.5rem)] shrink-0 items-center justify-center"
+                        class="flex shrink-0 items-center justify-center"
                         classList={{
                           "cursor-pointer": idx() !== currentPage(),
                         }}
@@ -686,19 +699,25 @@ export function Viewer(props: ViewerProps) {
                 </div>
               </Show>
 
-              {/* Left / Right clickable zones */}
+              {/* Left / Right mouse navigation buttons */}
               <button
                 type="button"
-                onClick={goPrev}
-                class="absolute left-3 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-3 text-white opacity-0 hover:opacity-100 transition-opacity"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  goPrev();
+                }}
+                class="absolute left-3 top-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/60 text-lg text-white opacity-70 hover:opacity-100 hover:bg-black/85 backdrop-blur-sm transition-all"
                 title="Previous (Left / A)"
               >
                 ‹
               </button>
               <button
                 type="button"
-                onClick={goNext}
-                class="absolute right-3 top-1/2 -translate-y-1/2 rounded-full bg-black/50 p-3 text-white opacity-0 hover:opacity-100 transition-opacity"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  goNext();
+                }}
+                class="absolute right-3 top-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-black/60 text-lg text-white opacity-70 hover:opacity-100 hover:bg-black/85 backdrop-blur-sm transition-all"
                 title="Next (Right / D)"
               >
                 ›

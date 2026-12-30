@@ -225,7 +225,7 @@ function GridCard(props: GridCardProps) {
             },
           ],
         });
-      }, 90);
+      }, 50);
     }
 
     tagTimer = setTimeout(() => {

@@ -277,8 +277,8 @@ export async function loadMoreFeed() {
         nextOffset: page.next_offset,
       });
 
-      // Warm the next 12 medium thumbnails in the background at P3 priority
-      const warmBatch = fresh.slice(0, 12).flatMap((art) => {
+      // Warm the next 20 medium thumbnails in the background at P3 priority
+      const warmBatch = fresh.slice(0, 20).flatMap((art) => {
         const p0 = art.pages[0];
         const url = p0?.medium || p0?.square_medium;
         if (!url) return [];
