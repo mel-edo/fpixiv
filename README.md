@@ -7,13 +7,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mel-edo/fpixiv/releases">
-    <img src="https://img.shields.io/github/v/release/mel-edo/fpixiv?style=flat-square&color=0096fa&label=release" alt="Release">
-  </a>
+  <a href="https://github.com/mel-edo/fpixiv/releases"><img src="https://img.shields.io/github/v/release/mel-edo/fpixiv?style=flat-square&color=0096fa&label=release" alt="Release"></a>
   <img src="https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-262626?style=flat-square" alt="Platforms">
-  <a href="LICENSE">
-    <img src="https://img.shields.io/badge/license-MIT-262626?style=flat-square" alt="License">
-  </a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-262626?style=flat-square" alt="License"></a>
 </p>
 
 # f(ast) pixiv
