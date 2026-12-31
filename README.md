@@ -16,6 +16,10 @@
 
 A fast, lightweight desktop Pixiv artwork viewer built with Tauri, Rust, and SolidJS.
 
+<p align="center">
+  <img src="assets/showcase.png" alt="fpixiv interface: explore grid, artwork viewer, and tag search with autocomplete" width="100%">
+</p>
+
 ## Features
 - **Fast loading & caching:** Caches images in memory and on disk, and preloads upcoming pages and adjacent artworks while you browse.
 - **Tag search & filters:** Search using `AND`, `OR`, `NOT` (`-tag`), and parentheses, keep persistent filters (Hide AI, Safe Only, aspect ratio, minimum bookmarks), hide blacklisted tags, and get English ↔ Japanese tag suggestions.
