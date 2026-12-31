@@ -50,6 +50,13 @@ A fast, lightweight desktop Pixiv artwork viewer built with Tauri, Rust, and Sol
 ## Installation
 Download the latest installer or binary for Linux, macOS, or Windows from the [Releases](../../releases) page.
 
+### Arch Linux (AUR)
+```bash
+yay -S fpixiv-bin
+# or build from source:
+yay -S fpixiv
+```
+
 ## Development
 
 ### Prerequisites
