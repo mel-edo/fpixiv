@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import type { Comment, PaginatedComments } from "../stores/types";
 import { buildPximgUrl } from "../utils/pximg";
@@ -38,8 +38,10 @@ export function CommentsDrawer(props: CommentsDrawerProps) {
     }
   };
 
+  const illustId = createMemo(() => props.illustId);
+
   createEffect(() => {
-    props.illustId;
+    illustId();
     setComments([]);
     setNextOffset(null);
     void loadComments(null, false);

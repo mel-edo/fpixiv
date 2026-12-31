@@ -15,6 +15,7 @@ interface ProgressiveImageProps {
   class?: string;
   style?: Record<string, string>;
   holdPrevMs?: number;
+  onLoadingChange?: (loading: boolean) => void;
 }
 
 /**
@@ -54,10 +55,15 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
   );
   let hasShownAny = false;
   let lastIllustId = props.illustId;
+  let lastPage = props.page;
 
   createEffect(() => {
-    if (props.illustId !== lastIllustId) {
-      lastIllustId = props.illustId;
+    const sameIllust = props.illustId === lastIllustId;
+    const samePage = sameIllust && props.page === lastPage;
+    lastIllustId = props.illustId;
+    lastPage = props.page;
+
+    if (!sameIllust) {
       hasShownAny = false;
       setImgLoaded(decodedHiResUrls.has(targetSrc()));
     }
@@ -80,17 +86,19 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
       hasShownAny = true;
       setDisplaySrc(hiRes || med);
       setUpgraded(true);
+      props.onLoadingChange?.(false);
       return;
     }
 
     let cancelled = false;
     let holdTimer: ReturnType<typeof setTimeout> | undefined;
+    props.onLoadingChange?.(true);
 
     if (!hasShownAny) {
       hasShownAny = true;
       setDisplaySrc(med);
       setUpgraded(false);
-    } else {
+    } else if (!samePage) {
       // Keep the old page visible for up to 150ms before falling back to blurred medium.
       holdTimer = setTimeout(() => {
         if (cancelled) return;
@@ -112,6 +120,7 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
       setDisplaySrc(hiRes);
       setUpgraded(true);
       setImgLoaded(true);
+      props.onLoadingChange?.(false);
       console.debug("[perf] time-to-sharp", {
         illustId: props.illustId,
         page: props.page,
@@ -119,6 +128,28 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
         ms: Math.round(performance.now() - startedAt),
         cached: false,
       });
+    };
+
+    const handleError = () => {
+      if (cancelled) return;
+      if (holdTimer !== undefined) {
+        clearTimeout(holdTimer);
+        holdTimer = undefined;
+      }
+      props.onLoadingChange?.(false);
+      if (!samePage && props.targetTier === "original" && props.urls.large) {
+        const largeFallback = buildPximgUrl(
+          props.illustId,
+          props.page,
+          "large",
+          props.urls.large,
+        );
+        if (largeFallback && largeFallback !== hiRes) {
+          setDisplaySrc(largeFallback);
+          setUpgraded(true);
+          setImgLoaded(true);
+        }
+      }
     };
 
     if (loader.complete && loader.naturalWidth > 0) {
@@ -136,10 +167,13 @@ export function ProgressiveImage(props: ProgressiveImageProps) {
           commitSwap();
         }
       };
+      loader.onerror = handleError;
     }
 
     onCleanup(() => {
       cancelled = true;
+      loader.onload = null;
+      loader.onerror = null;
       if (holdTimer !== undefined) {
         clearTimeout(holdTimer);
       }

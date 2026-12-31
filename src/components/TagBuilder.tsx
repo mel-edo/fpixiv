@@ -65,6 +65,14 @@ interface SmartTagSuggestions {
 
 export function TagBuilder(props: TagBuilderProps) {
   const [showFilters, setShowFilters] = createSignal(false);
+  const [filtersOverflowVisible, setFiltersOverflowVisible] = createSignal(false);
+  createEffect(() => {
+    if (!showFilters()) {
+      setFiltersOverflowVisible(false);
+    } else if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setFiltersOverflowVisible(true);
+    }
+  });
   const [suggestions, setSuggestions] = createSignal<Tag[]>([]);
   const [relatedTags, setRelatedTags] = createSignal<Tag[]>([]);
   const [activeIdx, setActiveIdx] = createSignal(-1);
@@ -713,13 +721,25 @@ export function TagBuilder(props: TagBuilderProps) {
 
       <div
         ref={filtersRef}
+        onTransitionEnd={(e) => {
+          if (
+            e.target === e.currentTarget &&
+            e.propertyName === "grid-template-rows" &&
+            showFilters()
+          ) {
+            setFiltersOverflowVisible(true);
+          }
+        }}
         class="grid transition-[grid-template-rows,opacity] duration-150 ease-out motion-reduce:transition-none"
         classList={{
           "grid-rows-[1fr] opacity-100": showFilters(),
           "grid-rows-[0fr] opacity-0 pointer-events-none": !showFilters(),
         }}
       >
-        <div classList={{ "overflow-hidden": !showFilters() }}>
+        <div
+          class="min-h-0"
+          classList={{ "overflow-hidden": !filtersOverflowVisible() }}
+        >
           <div class="rounded-xl border border-neutral-800 bg-neutral-900/90 p-3 space-y-3 text-xs">
           <div class="flex flex-wrap items-center gap-4">
             <label class="inline-flex items-center gap-1.5 text-neutral-300 cursor-pointer">

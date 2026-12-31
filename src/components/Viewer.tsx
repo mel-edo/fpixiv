@@ -80,6 +80,30 @@ export function Viewer(props: ViewerProps) {
   let flipCleanupTimer: number | undefined;
   let lastAnimatedId: number | null = null;
 
+  const [loadingHiResKeys, setLoadingHiResKeys] = createSignal<
+    Record<string, boolean>
+  >({});
+
+  const setPageHiResLoading = (
+    illustId: number,
+    page: number,
+    tier: "large" | "original",
+    loading: boolean,
+  ) => {
+    const key = `${illustId}:${page}:${tier}`;
+    setLoadingHiResKeys((prev) => {
+      if (Boolean(prev[key]) === loading) return prev;
+      const next = { ...prev };
+      if (loading) next[key] = true;
+      else delete next[key];
+      return next;
+    });
+  };
+
+  const isCurrentOriginalLoading = () =>
+    viewerQuality() === "original" &&
+    Boolean(loadingHiResKeys()[`${artwork().id}:${currentPage()}:original`]);
+
   const runOpenFlip = (el: HTMLElement | undefined) => {
     const src = openSourceRect();
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -149,9 +173,11 @@ export function Viewer(props: ViewerProps) {
     setPanY(0);
   };
 
+  const artworkId = createMemo(() => artwork().id);
+
   // Reset pan/zoom when switching artwork or page
   createEffect(() => {
-    artwork().id;
+    artworkId();
     currentPage();
     resetZoom();
   });
@@ -161,7 +187,7 @@ export function Viewer(props: ViewerProps) {
 
   // Scroll back to top when opening a new artwork (e.g. from Related Artworks)
   createEffect(() => {
-    artwork().id;
+    artworkId();
     if (scrollRef) {
       scrollRef.scrollTop = 0;
     }
@@ -320,7 +346,11 @@ export function Viewer(props: ViewerProps) {
       switch (e.key) {
         case "Escape":
           e.preventDefault();
-          closeViewer();
+          if (scale() > 1 || panX() !== 0 || panY() !== 0) {
+            resetZoom();
+          } else {
+            closeViewer();
+          }
           break;
         case "ArrowLeft":
         case "a":
@@ -542,9 +572,20 @@ export function Viewer(props: ViewerProps) {
                 "border-neutral-700 text-neutral-300 hover:bg-neutral-800":
                   viewerQuality() === "large",
               }}
-              title="Toggle Original Quality (O)"
+              title={
+                isCurrentOriginalLoading()
+                  ? "Loading Original Quality (O)"
+                  : "Toggle Original Quality (O)"
+              }
             >
-              {viewerQuality() === "original" ? "Original" : "Large (O)"}
+              <Show when={viewerQuality() === "original"} fallback="Large (O)">
+                <span class="inline-flex items-center gap-1.5">
+                  <Show when={isCurrentOriginalLoading()}>
+                    <span class="h-1.5 w-1.5 rounded-full bg-amber-300 animate-pulse" />
+                  </Show>
+                  {isCurrentOriginalLoading() ? "Original..." : "Original"}
+                </span>
+              </Show>
             </button>
 
             <button
@@ -602,6 +643,14 @@ export function Viewer(props: ViewerProps) {
                         targetTier={viewerQuality()}
                         alt={`${artwork().title} p${idx() + 1}`}
                         class="h-full w-full object-contain"
+                        onLoadingChange={(loading) =>
+                          setPageHiResLoading(
+                            artwork().id,
+                            idx(),
+                            viewerQuality(),
+                            loading,
+                          )
+                        }
                       />
                     </div>
                   )}
@@ -659,6 +708,14 @@ export function Viewer(props: ViewerProps) {
                             targetTier={viewerQuality()}
                             alt={artwork().title}
                             class="h-full w-full object-contain select-none"
+                            onLoadingChange={(loading) =>
+                              setPageHiResLoading(
+                                artwork().id,
+                                currentPage(),
+                                viewerQuality(),
+                                loading,
+                              )
+                            }
                           />
                         </div>
                       );
@@ -715,7 +772,7 @@ export function Viewer(props: ViewerProps) {
                           closeViewer();
                         }
                       }}
-                      class="flex max-h-[calc(100vh-10.5rem)] w-full items-center gap-4 overflow-x-auto overflow-y-hidden px-[50%]"
+                      class="scrollbar-none flex max-h-[calc(100vh-10.5rem)] w-full items-center gap-4 overflow-x-auto overflow-y-hidden px-[50%]"
                     >
                       <For each={artwork().pages}>
                         {(pageUrls, idx) => {
@@ -754,6 +811,14 @@ export function Viewer(props: ViewerProps) {
                                   targetTier={viewerQuality()}
                                   alt={`${artwork().title} p${idx() + 1}`}
                                   class="h-full w-full object-contain select-none rounded"
+                                  onLoadingChange={(loading) =>
+                                    setPageHiResLoading(
+                                      artwork().id,
+                                      idx(),
+                                      viewerQuality(),
+                                      loading,
+                                    )
+                                  }
                                 />
                               </Show>
                             </div>

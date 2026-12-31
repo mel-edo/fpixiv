@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import type { Artwork, PaginatedArtworks } from "../stores/types";
 import { isArtworkBlacklisted } from "../stores/blacklist";
@@ -76,7 +76,9 @@ export function RelatedPanel(props: RelatedPanelProps) {
         offset,
       });
       if (reqId !== activeReqId) return;
-      const clean = page.items.filter((a) => !isArtworkBlacklisted(a));
+      const clean = page.items.filter(
+        (a) => a.id !== props.illustId && !isArtworkBlacklisted(a),
+      );
       if (targetId === props.illustId) {
         for (const a of clean) directRelatedIds.add(a.id);
       }
@@ -146,8 +148,10 @@ export function RelatedPanel(props: RelatedPanelProps) {
     }
   };
 
+  const illustId = createMemo(() => props.illustId);
+
   createEffect(() => {
-    const id = props.illustId;
+    const id = illustId();
     usedSeeds.clear();
     directRelatedIds.clear();
     usedSeeds.add(id);
