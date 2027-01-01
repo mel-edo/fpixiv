@@ -47,6 +47,8 @@ pub enum GridAction {
     Select(Artwork, Rect),
     Enqueue(Artwork),
     ToggleBookmark(Artwork),
+    CopyLink(Artwork),
+    DownloadOriginal(Artwork),
     RemoveFromHistory(u64),
     LoadMore,
 }
@@ -497,6 +499,30 @@ fn draw_masonry_viewport(
         } else if resp.middle_clicked() {
             action = Some(GridAction::Enqueue(art.clone()));
         }
+
+        resp.context_menu(|ui| {
+            if ui.button("Add to Up Next").clicked() {
+                action = Some(GridAction::Enqueue(art.clone()));
+                ui.close_menu();
+            }
+            if ui.button("Copy Artwork Link").clicked() {
+                action = Some(GridAction::CopyLink(art.clone()));
+                ui.close_menu();
+            }
+            if ui.button("Download Original").clicked() {
+                action = Some(GridAction::DownloadOriginal(art.clone()));
+                ui.close_menu();
+            }
+            let bm_label = if art.is_bookmarked {
+                "Remove Bookmark"
+            } else {
+                "Bookmark"
+            };
+            if ui.button(bm_label).clicked() {
+                action = Some(GridAction::ToggleBookmark(art.clone()));
+                ui.close_menu();
+            }
+        });
     }
 
     if !hovered_any && runtime.hover_id.is_some() {
@@ -598,6 +624,7 @@ pub fn cover_uv(tex_size: [usize; 2], target_size: Vec2) -> Rect {
 
 pub fn handle_grid_action(
     action: GridAction,
+    ctx: &egui::Context,
     state: &mut UiState,
     ctrl: &Controller,
 ) {
@@ -607,9 +634,20 @@ pub fn handle_grid_action(
         }
         GridAction::Enqueue(art) => {
             ctrl.enqueue_artwork(state, art);
+            state.show_toast("Added to Up Next");
         }
         GridAction::ToggleBookmark(art) => {
+            let was_bm = art.is_bookmarked;
             ctrl.toggle_bookmark(state, &art);
+            state.show_toast(if was_bm { "Removed bookmark" } else { "Bookmarked" });
+        }
+        GridAction::CopyLink(art) => {
+            ctx.copy_text(format!("https://www.pixiv.net/artworks/{}", art.id));
+            state.show_toast("Copied artwork link");
+        }
+        GridAction::DownloadOriginal(art) => {
+            ctrl.download_artwork_original(&art);
+            state.show_toast("Downloading original...");
         }
         GridAction::RemoveFromHistory(illust_id) => {
             state.history_entries.retain(|e| e.artwork.id != illust_id);

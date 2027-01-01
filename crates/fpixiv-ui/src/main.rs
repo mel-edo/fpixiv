@@ -19,7 +19,9 @@ use state::{AppEvent, FeedMode, UiState};
 use textures::TextureManager;
 use ui::grid::{handle_grid_action, render_masonry_grid, GridRuntime};
 use ui::header::render_header;
-use ui::modals::{render_auth_modal, render_settings_modal, render_up_next_queue};
+use ui::modals::{
+    render_auth_modal, render_settings_modal, render_shortcuts_modal, render_up_next_queue,
+};
 use ui::tag_builder::render_tag_builder;
 use ui::viewer::render_viewer;
 
@@ -96,6 +98,7 @@ impl FpixivApp {
                 || (!self.state.query_focused
                     && !self.state.auth_open
                     && !self.state.settings_open
+                    && !self.state.shortcuts_open
                     && self.state.viewer.active_artwork.is_none()
                     && i.key_pressed(egui::Key::Slash))
             {
@@ -432,7 +435,7 @@ impl eframe::App for FpixivApp {
                         &self.ctrl,
                         &mut self.main_grid,
                     ) {
-                        handle_grid_action(act, &mut self.state, &self.ctrl);
+                        handle_grid_action(act, ctx, &mut self.state, &self.ctrl);
                     }
                 }
             });
@@ -504,9 +507,41 @@ impl eframe::App for FpixivApp {
             }
         }
 
+        // Subtle Info / Shortcut Feedback Toast
+        if let Some((ref msg, started)) = self.state.info_toast.clone() {
+            let elapsed = started.elapsed().as_secs_f32();
+            let duration = 2.2f32;
+            if elapsed < duration {
+                let fade_in = (elapsed / 0.14).clamp(0.0, 1.0);
+                let fade_out = ((duration - elapsed) / 0.25).clamp(0.0, 1.0);
+                let t_alpha = fade_in.min(fade_out);
+                if t_alpha < 1.0 {
+                    ctx.request_repaint();
+                }
+                let y_off = if self.state.query_error.is_some() { -62.0 } else { -20.0 };
+                egui::Area::new(egui::Id::new("info_feedback_toast"))
+                    .order(egui::Order::Foreground)
+                    .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, y_off))
+                    .show(ctx, |ui| {
+                        ui.multiply_opacity(t_alpha);
+                        egui::Frame::none()
+                            .fill(Color32::from_rgba_unmultiplied(24, 24, 27, 238))
+                            .stroke(Stroke::new(1.0, theme::BORDER_LIGHT))
+                            .rounding(Rounding::same(10.0))
+                            .inner_margin(egui::Margin::symmetric(14.0, 7.0))
+                            .show(ui, |ui| {
+                                ui.label(RichText::new(msg).size(12.0).color(Color32::WHITE));
+                            });
+                    });
+            } else {
+                self.state.info_toast = None;
+            }
+        }
+
         // Modals
         render_auth_modal(ctx, &mut self.state, &self.ctrl);
         render_settings_modal(ctx, &mut self.state, &self.ctrl);
+        render_shortcuts_modal(ctx, &mut self.state);
 
         // Startup Splash: smooth Welcome / Welcome back -> f(px) -> f(ast) pixiv + fade-out
         if !self.state.splash_dismissed {

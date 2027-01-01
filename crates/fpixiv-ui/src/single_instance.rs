@@ -68,6 +68,7 @@ pub fn start_instance_listener(
     };
     let _ = std::fs::write(&port_path, local_addr.port().to_string());
     register_linux_deep_link();
+    register_windows_deep_link();
 
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
@@ -124,5 +125,24 @@ fn register_linux_deep_link() {
                 .args(["default", "fpixiv-native.desktop", "x-scheme-handler/pixiv"])
                 .status();
         }
+    });
+}
+
+fn register_windows_deep_link() {
+    #[cfg(target_os = "windows")]
+    std::thread::spawn(|| {
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
+        let cmd_val = format!("\"{}\" \"%1\"", exe.display());
+        let _ = std::process::Command::new("reg")
+            .args(["add", r"HKCU\Software\Classes\pixiv", "/ve", "/d", "URL:Pixiv Protocol", "/f"])
+            .status();
+        let _ = std::process::Command::new("reg")
+            .args(["add", r"HKCU\Software\Classes\pixiv", "/v", "URL Protocol", "/d", "", "/f"])
+            .status();
+        let _ = std::process::Command::new("reg")
+            .args(["add", r"HKCU\Software\Classes\pixiv\shell\open\command", "/ve", "/d", &cmd_val, "/f"])
+            .status();
     });
 }

@@ -7,8 +7,8 @@ use fpixiv_core::query::evaluator::{AspectFilter, PageFilter, SafetyFilter};
 use crate::controller::Controller;
 use crate::state::{FeedMode, RecentSearch, UiState};
 use crate::theme::{
-    BG_BASE, BG_SURFACE, BORDER_LIGHT, INDIGO_300, SKY_400, SKY_500, TEXT_MUTED, TEXT_PRIMARY,
-    TEXT_SECONDARY,
+    BG_BASE, BG_SURFACE, BORDER_LIGHT, INDIGO_300, ROSE_500, SKY_400, SKY_500, TEXT_MUTED,
+    TEXT_PRIMARY, TEXT_SECONDARY,
 };
 use crate::ui::icons::{paint_close_x, paint_split_row};
 
@@ -369,6 +369,23 @@ pub fn render_tag_builder(
 
             changed |= solid_checkbox(ui, ctx, &mut state.local_filters.exact_tag_match, "Exact");
             changed |= solid_checkbox(ui, ctx, &mut state.local_filters.hide_ai, "Hide AI");
+
+            if state.active_filter_count() > 0 {
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new("Reset").size(11.0).color(ROSE_500))
+                            .fill(Color32::from_rgba_unmultiplied(244, 63, 94, 22))
+                            .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(244, 63, 94, 80)))
+                            .rounding(Rounding::same(6.0))
+                            .min_size(Vec2::new(44.0, 22.0)),
+                    )
+                    .on_hover_text("Reset all active filters")
+                    .clicked()
+                {
+                    state.local_filters = Default::default();
+                    changed = true;
+                }
+            }
 
             if changed || sort_changed {
                 state.auto_paginate_count = 0;

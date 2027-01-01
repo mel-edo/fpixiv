@@ -6,7 +6,7 @@ use crate::theme::{
     AMBER_500, BG_ELEVATED, BG_SURFACE, BORDER, BORDER_LIGHT, EMERALD_400, SKY_400, SKY_500,
     TEXT_PRIMARY, TEXT_SECONDARY,
 };
-use crate::ui::icons::{paint_reload, paint_user};
+use crate::ui::icons::{paint_keyboard, paint_reload, paint_user};
 
 pub fn render_header(
     ui: &mut egui::Ui,
@@ -228,6 +228,25 @@ pub fn render_header(
             }
             if auth_resp.on_hover_text(auth_tip).clicked() {
                 state.auth_open = true;
+            }
+
+            let (kb_rect, kb_resp) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+            ui.painter().rect(
+                kb_rect,
+                Rounding::same(8.0),
+                if kb_resp.hovered() { BG_ELEVATED } else { BG_SURFACE },
+                Stroke::new(1.0, BORDER),
+            );
+            paint_keyboard(
+                ui.painter(),
+                kb_rect.center(),
+                if kb_resp.hovered() { Color32::WHITE } else { TEXT_SECONDARY },
+            );
+            if kb_resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if kb_resp.on_hover_text("Keyboard & Mouse Shortcuts").clicked() {
+                state.shortcuts_open = true;
             }
 
             if ui

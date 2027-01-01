@@ -1167,3 +1167,84 @@ pub fn render_settings_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Co
     }
     state.settings_open = open;
 }
+
+pub fn render_shortcuts_modal(ctx: &egui::Context, state: &mut UiState) {
+    if !state.shortcuts_open {
+        return;
+    }
+
+    let mut open = state.shortcuts_open;
+    render_modal_scrim(ctx, "shortcuts_modal_scrim", &mut open, true);
+    render_modal_shell(
+        ctx,
+        "shortcuts_modal_card",
+        "Keyboard & Mouse Shortcuts",
+        480.0,
+        470.0,
+        &mut open,
+        |ui| {
+            let draw_section = |ui: &mut egui::Ui, title: &str, rows: &[(&str, &str)]| {
+                ui.label(RichText::new(title).size(11.0).strong().color(SKY_400));
+                ui.add_space(6.0);
+                for (keys, desc) in rows {
+                    ui.horizontal(|ui| {
+                        ui.allocate_ui(Vec2::new(175.0, 22.0), |ui| {
+                            egui::Frame::none()
+                                .fill(BG_BASE)
+                                .stroke(Stroke::new(1.0, BORDER))
+                                .rounding(Rounding::same(5.0))
+                                .inner_margin(egui::Margin::symmetric(7.0, 2.0))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        RichText::new(*keys)
+                                            .size(11.0)
+                                            .monospace()
+                                            .color(TEXT_PRIMARY),
+                                    );
+                                });
+                        });
+                        ui.label(RichText::new(*desc).size(12.0).color(TEXT_SECONDARY));
+                    });
+                    ui.add_space(3.0);
+                }
+            };
+
+            draw_section(
+                ui,
+                "FEED & GLOBAL",
+                &[
+                    ("/  or  Ctrl+K", "Focus search bar"),
+                    ("↑ / ↓  (Search)", "Navigate suggestions / history"),
+                    ("Delete  (History)", "Remove highlighted recent search"),
+                    ("Ctrl+R / Cmd+R", "Clear search & refresh feed"),
+                    ("Ctrl+ = / - / 0", "Adjust UI zoom (75%–150%)"),
+                    ("Ctrl+Click / Middle Click", "Add artwork to Up Next queue"),
+                    ("Right-Click Card", "Quick actions (Queue, Copy, Save)"),
+                ],
+            );
+
+            ui.add_space(12.0);
+            ui.separator();
+            ui.add_space(10.0);
+
+            draw_section(
+                ui,
+                "VIEWER",
+                &[
+                    ("← / →  or  A / D", "Previous / Next page or artwork"),
+                    ("↑ / ↓", "Scroll viewer / related artworks"),
+                    ("Space  /  Double-click", "Toggle Fit / Zoom"),
+                    ("Ctrl + Scroll", "Zoom at cursor"),
+                    ("O", "Toggle Original quality"),
+                    ("B", "Bookmark / Unbookmark"),
+                    ("C", "Toggle Comments"),
+                    ("Alt + ←  /  Mouse Back", "Previous artwork in history"),
+                    ("Click tag (Shift / Alt)", "Search tag (AND / NOT / OR)"),
+                    ("Esc / Click outside", "Close viewer"),
+                ],
+            );
+        },
+    );
+
+    state.shortcuts_open = open;
+}

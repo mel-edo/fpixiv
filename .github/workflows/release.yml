@@ -103,6 +103,14 @@ jobs:
             <key>CFBundleVersion</key><string>${VER}</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>NSHighResolutionCapable</key><true/>
+            <key>CFBundleURLTypes</key>
+            <array>
+              <dict>
+                <key>CFBundleURLName</key><string>com.fpixiv.app</string>
+                <key>CFBundleURLSchemes</key>
+                <array><string>pixiv</string></array>
+              </dict>
+            </array>
           </dict>
           </plist>
           EOF

@@ -1,11 +1,41 @@
 use std::path::Path;
 
-/// Configures `egui` font definitions with system CJK/Japanese fallback fonts
-/// so Japanese Pixiv tags, titles, and artist names render crisply.
+/// Configures `egui` font definitions with a crisp sans-serif UI font (when
+/// available on the system) and CJK/Japanese fallback fonts so Pixiv tags,
+/// titles, and artist names render crisply.
 pub fn configure_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
 
-    let candidate_paths = [
+    let ui_sans_candidates = [
+        // Linux
+        "/usr/share/fonts/noto/NotoSans-Medium.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Medium.ttf",
+        "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        // Windows
+        "C:\\Windows\\Fonts\\segoeui.ttf",
+        // macOS
+        "/System/Library/Fonts/SFNS.ttf",
+        "/System/Library/Fonts/HelveticaNeue.ttc",
+    ];
+
+    for path in ui_sans_candidates {
+        if let Ok(bytes) = std::fs::read(Path::new(path)) {
+            fonts.font_data.insert(
+                "ui_sans".to_owned(),
+                egui::FontData::from_owned(bytes).into(),
+            );
+            fonts
+                .families
+                .entry(egui::FontFamily::Proportional)
+                .or_default()
+                .insert(0, "ui_sans".to_owned());
+            break;
+        }
+    }
+
+    let cjk_candidates = [
         // Linux (Noto CJK / IPA / VL Gothic)
         "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/noto-cjk/NotoSansCJK-Medium.ttc",
@@ -23,7 +53,7 @@ pub fn configure_fonts(ctx: &egui::Context) {
         "/System/Library/Fonts/Hiragino Sans GB.ttc",
     ];
 
-    for path in candidate_paths {
+    for path in cjk_candidates {
         if let Ok(bytes) = std::fs::read(Path::new(path)) {
             fonts.font_data.insert(
                 "cjk_fallback".to_owned(),

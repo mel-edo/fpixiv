@@ -11,7 +11,7 @@ use crate::theme::{
 use crate::ui::grid::{render_masonry_grid_inline, GridAction, GridRuntime};
 use crate::ui::icons::{
     paint_chevron_left, paint_chevron_right, paint_close_x, paint_download, paint_download_all,
-    paint_heart,
+    paint_heart, paint_link,
 };
 
 pub fn render_viewer(
@@ -40,7 +40,7 @@ pub fn render_viewer(
     }
 
     // Keyboard shortcuts inside viewer
-    if !state.auth_open && !state.settings_open && !state.query_focused {
+    if !state.auth_open && !state.settings_open && !state.shortcuts_open && !state.query_focused {
         let mut go_prev = false;
         let mut go_next = false;
         let mut go_back = false;
@@ -104,9 +104,16 @@ pub fn render_viewer(
                 SizeTier::Large => SizeTier::Original,
                 _ => SizeTier::Large,
             };
+            state.show_toast(if state.viewer.quality == SizeTier::Original {
+                "Quality: Original"
+            } else {
+                "Quality: Large"
+            });
         }
         if toggle_bm {
+            let was_bm = art.is_bookmarked;
             ctrl.toggle_bookmark(state, &art);
+            state.show_toast(if was_bm { "Removed bookmark" } else { "Bookmarked" });
         }
         if toggle_comments {
             state.viewer.show_comments = !state.viewer.show_comments;
@@ -419,6 +426,8 @@ pub fn render_viewer(
                                 state.viewer.related.as_ref().is_some_and(|r| r.loading);
                             let rel_exhausted =
                                 state.viewer.related.as_ref().is_some_and(|r| r.exhausted);
+                            let rel_error =
+                                state.viewer.related.as_ref().and_then(|r| r.error.clone());
 
                             let mut close_from_gutter = false;
                             let mut rel_grid_rect = Rect::NOTHING;
@@ -445,9 +454,20 @@ pub fn render_viewer(
                                                 }
                                                 GridAction::Enqueue(rel_art) => {
                                                     ctrl.enqueue_artwork(state, rel_art);
+                                                    state.show_toast("Added to Up Next");
                                                 }
                                                 GridAction::ToggleBookmark(rel_art) => {
+                                                    let was_bm = rel_art.is_bookmarked;
                                                     ctrl.toggle_bookmark(state, &rel_art);
+                                                    state.show_toast(if was_bm { "Removed bookmark" } else { "Bookmarked" });
+                                                }
+                                                GridAction::CopyLink(rel_art) => {
+                                                    ctx.copy_text(format!("https://www.pixiv.net/artworks/{}", rel_art.id));
+                                                    state.show_toast("Copied artwork link");
+                                                }
+                                                GridAction::DownloadOriginal(rel_art) => {
+                                                    ctrl.download_artwork_original(&rel_art);
+                                                    state.show_toast("Downloading original...");
                                                 }
                                                 GridAction::RemoveFromHistory(_) => {}
                                                 GridAction::LoadMore => {
@@ -504,13 +524,42 @@ pub fn render_viewer(
                             if close_from_gutter {
                                 ctrl.close_viewer(state);
                             }
-                            if rel_exhausted {
+                            if let Some(err) = rel_error {
+                                ui.add_space(6.0);
+                                ui.horizontal(|ui| {
+                                    ui.add_space(rel_pad);
+                                    ui.label(RichText::new(err).size(11.5).color(ROSE_500));
+                                    if ui.button("Retry").clicked() {
+                                        load_more_related(state, ctrl);
+                                    }
+                                });
+                            } else if rel_exhausted {
                                 ui.centered_and_justified(|ui| {
                                     ui.label(
                                         RichText::new("End of related artworks")
                                             .size(12.0)
                                             .color(TEXT_MUTED),
                                     );
+                                });
+                            } else if !rel_loading && !rel_items.is_empty() {
+                                ui.add_space(6.0);
+                                ui.vertical_centered(|ui| {
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                RichText::new("Load More Related")
+                                                    .size(12.0)
+                                                    .color(TEXT_PRIMARY),
+                                            )
+                                            .fill(BG_SURFACE)
+                                            .stroke(Stroke::new(1.0, BORDER_LIGHT))
+                                            .rounding(Rounding::same(8.0))
+                                            .min_size(Vec2::new(140.0, 28.0)),
+                                        )
+                                        .clicked()
+                                    {
+                                        load_more_related(state, ctrl);
+                                    }
                                 });
                             }
                         });
@@ -882,7 +931,32 @@ fn render_single_or_hstrip_stage(
         .on_hover_text(format!("Bookmark (B) · {}", art.total_bookmarks))
         .clicked()
     {
+        let was_bm = art.is_bookmarked;
         ctrl.toggle_bookmark(state, art);
+        state.show_toast(if was_bm { "Removed bookmark" } else { "Bookmarked" });
+    }
+    rx -= 46.0;
+
+    let link_center = Pos2::new(rx, bottom_y);
+    let link_rect = Rect::from_center_size(link_center, Vec2::splat(38.0));
+    let link_resp = ui.interact(link_rect, ui.id().with("viewer_copy_link_btn"), Sense::click());
+    ui.painter().circle(
+        link_center,
+        19.0,
+        if link_resp.hovered() {
+            SKY_500
+        } else {
+            Color32::from_rgba_unmultiplied(12, 12, 12, 185)
+        },
+        Stroke::new(1.0, BORDER),
+    );
+    paint_link(ui.painter(), link_center, Color32::WHITE);
+    if link_resp.hovered() {
+        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if link_resp.on_hover_text("Copy artwork link").clicked() {
+        ctx.copy_text(format!("https://www.pixiv.net/artworks/{}", art.id));
+        state.show_toast("Copied artwork link");
     }
     rx -= 46.0;
 

@@ -739,6 +739,37 @@ impl Controller {
         });
     }
 
+    pub fn download_artwork_original(&self, art: &Artwork) {
+        let Some(p) = art.pages.first() else {
+            return;
+        };
+        let pages = vec![DownloadPageSpec {
+            page_index: 0,
+            original_url: if !p.original.is_empty() {
+                p.original.clone()
+            } else {
+                p.large.clone()
+            },
+        }];
+        let core = Arc::clone(&self.core);
+        let tx = self.tx.clone();
+        let illust_id = art.id;
+        let user_id = art.user_id;
+        let user_name = art.user_name.clone();
+        self.runtime.spawn(async move {
+            let res = download_original_pages(
+                &core.proxy,
+                &core.downloads_dir,
+                illust_id,
+                user_id,
+                &user_name,
+                pages,
+            )
+            .await;
+            let _ = tx.send(AppEvent::DownloadFinished(res));
+        });
+    }
+
     pub fn trigger_autocomplete(&self, state: &mut UiState, word: &str, is_blacklist: bool) {
         let trimmed = word.trim().to_owned();
         if trimmed.is_empty() || (trimmed.is_ascii() && trimmed.len() < 2) {

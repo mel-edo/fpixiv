@@ -278,6 +278,7 @@ pub struct UiState {
     pub phpsessid_input: String,
 
     pub settings_open: bool,
+    pub shortcuts_open: bool,
     pub settings_nerd_open: bool,
     pub settings_status_msg: Option<String>,
     pub ui_zoom: f32, // 75.0 ..= 150.0
@@ -312,6 +313,7 @@ pub struct UiState {
     pub query_text: String,
     pub last_submitted_query: String,
     pub query_error: Option<(String, Instant)>,
+    pub info_toast: Option<(String, Instant)>,
     pub query_focused: bool,
     pub query_focus_requested: bool,
     pub query_changed_at: Option<Instant>,
@@ -364,6 +366,7 @@ impl Default for UiState {
             phpsessid_input: String::new(),
 
             settings_open: false,
+            shortcuts_open: false,
             settings_nerd_open: false,
             settings_status_msg: None,
             ui_zoom: 100.0,
@@ -398,6 +401,7 @@ impl Default for UiState {
             query_text: String::new(),
             last_submitted_query: String::new(),
             query_error: None,
+            info_toast: None,
             query_focused: false,
             query_focus_requested: false,
             query_changed_at: None,
@@ -433,6 +437,10 @@ impl Default for UiState {
 }
 
 impl UiState {
+    pub fn show_toast(&mut self, msg: impl Into<String>) {
+        self.info_toast = Some((msg.into(), Instant::now()));
+    }
+
     pub fn cache_key_for(&self, mode: FeedMode) -> String {
         match mode {
             FeedMode::Ranking => format!("ranking:{}", self.ranking_mode.as_api_str()),

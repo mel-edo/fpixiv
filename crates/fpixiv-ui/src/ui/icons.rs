@@ -115,6 +115,51 @@ pub fn paint_download_all(painter: &Painter, center: Pos2, color: Color32) {
     );
 }
 
+pub fn paint_link(painter: &Painter, center: Pos2, color: Color32) {
+    let s = Stroke::new(1.7, color);
+    // Two interlocking angled link loops
+    painter.line_segment(
+        [center + Vec2::new(-5.0, 1.5), center + Vec2::new(-1.5, 5.0)],
+        s,
+    );
+    painter.line_segment(
+        [center + Vec2::new(-5.0, 1.5), center + Vec2::new(-1.0, -2.5)],
+        s,
+    );
+    painter.line_segment(
+        [center + Vec2::new(-1.5, 5.0), center + Vec2::new(2.5, 1.0)],
+        s,
+    );
+    painter.line_segment(
+        [center + Vec2::new(1.5, -5.0), center + Vec2::new(5.0, -1.5)],
+        s,
+    );
+    painter.line_segment(
+        [center + Vec2::new(1.5, -5.0), center + Vec2::new(-2.5, -1.0)],
+        s,
+    );
+    painter.line_segment(
+        [center + Vec2::new(5.0, -1.5), center + Vec2::new(1.0, 2.5)],
+        s,
+    );
+}
+
+pub fn paint_keyboard(painter: &Painter, center: Pos2, color: Color32) {
+    let rect = egui::Rect::from_center_size(center, Vec2::new(15.0, 10.0));
+    painter.rect_stroke(rect, egui::Rounding::same(2.0), Stroke::new(1.3, color));
+    let key_s = Stroke::new(1.3, color);
+    for dx in [-4.5, -1.5, 1.5, 4.5] {
+        painter.line_segment(
+            [center + Vec2::new(dx - 0.6, -2.0), center + Vec2::new(dx + 0.6, -2.0)],
+            key_s,
+        );
+    }
+    painter.line_segment(
+        [center + Vec2::new(-3.5, 1.8), center + Vec2::new(3.5, 1.8)],
+        key_s,
+    );
+}
+
 pub fn paint_heart(painter: &Painter, center: Pos2, radius: f32, filled: bool, color: Color32) {
     let pts = vec![
         center + Vec2::new(0.0, radius * 0.85),
