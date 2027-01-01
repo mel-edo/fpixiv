@@ -748,7 +748,19 @@ impl Controller {
                     }
                 }
             );
-            let autocomplete = ac_res.unwrap_or_default();
+            let mut autocomplete = ac_res.unwrap_or_default();
+            // Fill any missing translated_name on autocomplete tags from related tag translations
+            for tag in &mut autocomplete {
+                if tag.translated_name.is_none() {
+                    if let Some(tr) = related
+                        .iter()
+                        .find(|r| r.name.eq_ignore_ascii_case(&tag.name))
+                        .and_then(|r| r.translated_name.clone())
+                    {
+                        tag.translated_name = Some(tr);
+                    }
+                }
+            }
             if is_blacklist {
                 let _ = tx.send(AppEvent::BlacklistAutocompleteLoaded {
                     run_id,

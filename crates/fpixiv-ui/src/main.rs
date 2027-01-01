@@ -150,7 +150,7 @@ impl eframe::App for FpixivApp {
             && !self.state.feed_loading
             && !self.state.feed_loading_more
             && self.state.feed_mode != FeedMode::History
-            && self.state.auto_paginate_count < 4
+            && self.state.auto_paginate_count < 10
         {
             self.state.auto_paginate_count += 1;
             self.ctrl.load_more_feed(&mut self.state);
@@ -301,7 +301,7 @@ impl eframe::App for FpixivApp {
                         &artworks,
                         self.state.ui_zoom,
                         250.0,
-                        self.state.feed_loading_more,
+                        self.state.feed_loading_more && self.state.next_offset.is_some(),
                         grid_alpha,
                         &mut self.textures,
                         &self.ctrl,

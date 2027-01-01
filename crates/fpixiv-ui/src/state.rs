@@ -308,7 +308,6 @@ pub struct UiState {
     pub local_filters: LocalFilters,
     pub filters_open: bool,
     pub presets: Vec<QueryPreset>,
-    pub preset_name_input: String,
     pub recent_searches: Vec<RecentSearch>,
     pub recent_idx: i32,
     pub ac_run_id: u64,
@@ -391,7 +390,6 @@ impl Default for UiState {
             local_filters: LocalFilters::default(),
             filters_open: false,
             presets: Vec::new(),
-            preset_name_input: String::new(),
             recent_searches: Vec::new(),
             recent_idx: -1,
             ac_run_id: 0,
@@ -470,7 +468,11 @@ impl UiState {
             .cloned()
             .collect();
 
-        let has_local_filter = !self.query_text.trim().is_empty()
+        let query_active_for_local = self.feed_mode == FeedMode::Search
+            && !self.query_text.trim().is_empty()
+            && self.query_text.trim() == self.last_submitted_query.trim();
+
+        let has_local_filter = query_active_for_local
             || self.local_filters.hide_ai
             || self.local_filters.min_bookmarks.is_some()
             || !matches!(self.local_filters.page_filter, PageFilter::All)
@@ -478,7 +480,12 @@ impl UiState {
             || !matches!(self.local_filters.safety, SafetyFilter::All);
 
         if has_local_filter {
-            if let Ok(ast) = parse_query(&self.query_text) {
+            let q_for_ast = if query_active_for_local {
+                self.query_text.as_str()
+            } else {
+                ""
+            };
+            if let Ok(ast) = parse_query(q_for_ast) {
                 list.retain(|art| evaluate_artwork(&ast, art, &self.local_filters));
             }
         }

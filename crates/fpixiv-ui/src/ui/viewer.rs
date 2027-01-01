@@ -295,7 +295,7 @@ pub fn render_viewer(
                             let stage_h = if state.viewer.scale > 1.0 {
                                 (body_h - 12.0).max(320.0)
                             } else {
-                                (body_h - 90.0).max(320.0)
+                                (body_h - 135.0).max(300.0)
                             };
                             let stage_rect = ui.allocate_exact_size(
                                 Vec2::new(stage_w, stage_h),
@@ -338,12 +338,14 @@ pub fn render_viewer(
                                 }
                             }
 
-                            // Inline Related Artworks below stage
+                            // Inline Related Artworks below stage with symmetric horizontal padding
                             ui.add_space(16.0);
                             ui.separator();
-                            ui.add_space(8.0);
+                            ui.add_space(10.0);
+                            let rel_pad = 24.0f32;
+                            let rel_w = (stage_w - rel_pad * 2.0).max(240.0);
                             ui.horizontal(|ui| {
-                                ui.add_space(16.0);
+                                ui.add_space(rel_pad + 16.0);
                                 ui.label(
                                     RichText::new("Related Artworks")
                                         .strong()
@@ -364,33 +366,39 @@ pub fn render_viewer(
                                 state.viewer.related.as_ref().is_some_and(|r| r.exhausted);
 
                             if !rel_items.is_empty() {
-                                if let Some(act) = render_masonry_grid_inline(
-                                    ui,
-                                    ctx,
-                                    &rel_items,
-                                    state.ui_zoom,
-                                    210.0,
-                                    rel_loading,
-                                    1.0,
-                                    textures,
-                                    ctrl,
-                                    related_grid,
-                                ) {
-                                    match act {
-                                        GridAction::Select(rel_art, r) => {
-                                            ctrl.open_artwork(state, rel_art, 0, true, Some(r));
+                                ui.horizontal(|ui| {
+                                    ui.add_space(rel_pad);
+                                    ui.allocate_ui(Vec2::new(rel_w, 0.0), |ui| {
+                                        ui.set_width(rel_w);
+                                        if let Some(act) = render_masonry_grid_inline(
+                                            ui,
+                                            ctx,
+                                            &rel_items,
+                                            state.ui_zoom,
+                                            210.0,
+                                            rel_loading,
+                                            1.0,
+                                            textures,
+                                            ctrl,
+                                            related_grid,
+                                        ) {
+                                            match act {
+                                                GridAction::Select(rel_art, r) => {
+                                                    ctrl.open_artwork(state, rel_art, 0, true, Some(r));
+                                                }
+                                                GridAction::Enqueue(rel_art) => {
+                                                    ctrl.enqueue_artwork(state, rel_art);
+                                                }
+                                                GridAction::ToggleBookmark(rel_art) => {
+                                                    ctrl.toggle_bookmark(state, &rel_art);
+                                                }
+                                                GridAction::LoadMore => {
+                                                    load_more_related(state, ctrl);
+                                                }
+                                            }
                                         }
-                                        GridAction::Enqueue(rel_art) => {
-                                            ctrl.enqueue_artwork(state, rel_art);
-                                        }
-                                        GridAction::ToggleBookmark(rel_art) => {
-                                            ctrl.toggle_bookmark(state, &rel_art);
-                                        }
-                                        GridAction::LoadMore => {
-                                            load_more_related(state, ctrl);
-                                        }
-                                    }
-                                }
+                                    });
+                                });
                             } else if rel_loading {
                                 ui.centered_and_justified(|ui| {
                                     ui.label(
@@ -691,18 +699,31 @@ fn render_single_or_hstrip_stage(
         }
     }
 
-    // PrefetchBar for multi-page artworks
+    // PrefetchBar for multi-page artworks (dark glass pill with clear cached vs pending segments)
     if art.page_count > 1 {
-        let bar_w = (art.page_count as f32 * 14.0).min(360.0);
-        let bar_rect = Rect::from_center_size(
-            Pos2::new(stage_rect.center().x, stage_rect.max.y - 18.0),
-            Vec2::new(bar_w, 10.0),
+        let seg_count = art.page_count as usize;
+        let seg_w = ((320.0 / seg_count as f32).clamp(6.0, 22.0)).floor();
+        let gap = 2.0f32;
+        let inner_w = seg_count as f32 * seg_w + (seg_count.saturating_sub(1)) as f32 * gap;
+        let pill_rect = Rect::from_center_size(
+            Pos2::new(stage_rect.center().x, stage_rect.max.y - 22.0),
+            Vec2::new(inner_w + 16.0, 18.0),
         );
-        let seg_w = (bar_w / art.page_count as f32).max(2.0);
-        for p in 0..art.page_count as usize {
+        let pill_hovered = ui.rect_contains_pointer(pill_rect);
+        ui.painter().rect(
+            pill_rect,
+            Rounding::same(9.0),
+            Color32::from_rgba_unmultiplied(12, 12, 12, if pill_hovered { 235 } else { 195 }),
+            Stroke::new(1.0, BORDER),
+        );
+
+        let seg_h = if pill_hovered { 8.0 } else { 6.0 };
+        let start_x = pill_rect.min.x + 8.0;
+        let seg_y = pill_rect.center().y - seg_h * 0.5;
+        for p in 0..seg_count {
             let seg = Rect::from_min_size(
-                Pos2::new(bar_rect.min.x + p as f32 * seg_w, bar_rect.min.y),
-                Vec2::new((seg_w - 1.5).max(1.0), 6.0),
+                Pos2::new(start_x + p as f32 * (seg_w + gap), seg_y),
+                Vec2::new(seg_w, seg_h),
             );
             let cached = textures.is_cached_in_vram(art.id, p as u32, state.viewer.quality);
             let color = if p == state.viewer.current_page {
@@ -710,10 +731,22 @@ fn render_single_or_hstrip_stage(
             } else if cached {
                 EMERALD_400
             } else {
-                BG_ELEVATED
+                BORDER_LIGHT
             };
-            ui.painter().rect_filled(seg, Rounding::same(2.0), color);
-            if ui.interact(seg, ui.id().with(("pbar", p)), Sense::click()).clicked() {
+            ui.painter().rect_filled(seg, Rounding::same(2.5), color);
+            let seg_resp = ui.interact(seg, ui.id().with(("pbar", p)), Sense::click());
+            if seg_resp.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if seg_resp
+                .on_hover_text(format!(
+                    "Page {}/{} ({})",
+                    p + 1,
+                    seg_count,
+                    if cached { "ready" } else { "loading" }
+                ))
+                .clicked()
+            {
                 state.viewer.current_page = p;
                 state.viewer.scale = 1.0;
                 state.viewer.pan = Vec2::ZERO;

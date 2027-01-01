@@ -234,7 +234,7 @@ fn draw_masonry_viewport(
         }
         let card_rect = rel_rect.translate(origin.to_vec2());
         let resp = ui.interact(card_rect, ui.id().with(("card", art.id)), Sense::click());
-        let is_hovered = resp.hovered();
+        let is_hovered = resp.hovered() || ui.rect_contains_pointer(card_rect);
         if is_hovered {
             hovered_any = true;
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -423,7 +423,7 @@ fn draw_masonry_viewport(
                 heart_center,
                 13.5 * pop_scale,
                 bg,
-                Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, (45.0 * hover_alpha) as u8)),
+                Stroke::new(1.0, Color32::from_rgba_unmultiplied(64, 64, 64, (200.0 * hover_alpha) as u8)),
             );
             paint_heart(
                 painter,
