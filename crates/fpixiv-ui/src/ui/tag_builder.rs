@@ -31,9 +31,14 @@ pub fn render_tag_builder(
     let mut recent_pick_idx: Option<usize> = None;
     let mut recent_del_idx: Option<usize> = None;
     let mut esc_blur = false;
+    let mut ctrl_backspace = false;
 
     if state.query_focused {
         ctx.input_mut(|i| {
+            if i.modifiers.ctrl && i.key_pressed(egui::Key::Backspace) {
+                i.consume_key(egui::Modifiers::CTRL, egui::Key::Backspace);
+                ctrl_backspace = true;
+            }
             if ac_visible {
                 if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
                     state.ac_idx = if state.ac_idx + 1 >= ac_total as i32 {
@@ -84,13 +89,30 @@ pub fn render_tag_builder(
         });
     }
 
+    if ctrl_backspace {
+        delete_last_tag(&mut state.query_text);
+        state.query_focus_requested = true;
+        state.query_select_all_requested = false;
+        state.query_changed_at = Some(Instant::now());
+        state.filter_dirty_at = Some(Instant::now());
+        if state.query_text.trim().is_empty() && state.feed_mode == FeedMode::Search {
+            state.last_submitted_query.clear();
+            state.ac_open = false;
+            ctrl.load_feed(state, Some(FeedMode::Recommended), false, false);
+        } else if let Some(last_token) = current_trailing_token(&state.query_text) {
+            ctrl.trigger_autocomplete(state, &last_token, false);
+        } else {
+            state.ac_open = false;
+        }
+    }
+
     if let Some(idx) = ac_pick_idx {
         if let Some(tag_name) = ac_tag_at(state, idx) {
             replace_trailing_token(&mut state.query_text, &tag_name);
             state.ac_open = false;
             state.ac_idx = -1;
             state.query_focus_requested = true;
-            state.query_changed_at = Some(Instant::now());
+            state.query_select_all_requested = false;
             state.query_changed_at = Some(Instant::now());
             state.filter_dirty_at = Some(Instant::now());
         }
@@ -111,6 +133,7 @@ pub fn render_tag_builder(
             state.query_text = item.query;
             state.recent_idx = -1;
             submit_search = true;
+            esc_blur = true;
         }
     }
 
@@ -226,14 +249,21 @@ pub fn render_tag_builder(
         }
 
         if state.query_focus_requested {
+            let select_all = state.query_select_all_requested;
             state.query_focus_requested = false;
+            state.query_select_all_requested = false;
             resp.request_focus();
             if let Some(mut te_state) = egui::TextEdit::load_state(ctx, resp.id) {
                 let len = state.query_text.chars().count();
-                te_state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
-                    egui::text::CCursor::new(0),
-                    egui::text::CCursor::new(len),
-                )));
+                let range = if select_all {
+                    egui::text::CCursorRange::two(
+                        egui::text::CCursor::new(0),
+                        egui::text::CCursor::new(len),
+                    )
+                } else {
+                    egui::text::CCursorRange::one(egui::text::CCursor::new(len))
+                };
+                te_state.cursor.set_char_range(Some(range));
                 te_state.store(ctx, resp.id);
             }
         }
@@ -441,6 +471,7 @@ pub fn render_tag_builder(
                                             replace_trailing_token(&mut state.query_text, alias);
                                             state.ac_open = false;
                                             state.query_focus_requested = true;
+                                            state.query_select_all_requested = false;
                                             state.query_changed_at = Some(Instant::now());
                                         }
                                         row_i += 1;
@@ -460,6 +491,7 @@ pub fn render_tag_builder(
                                             replace_trailing_token(&mut state.query_text, &tag.name);
                                             state.ac_open = false;
                                             state.query_focus_requested = true;
+                                            state.query_select_all_requested = false;
                                             state.query_changed_at = Some(Instant::now());
                                         }
                                         row_i += 1;
@@ -483,6 +515,7 @@ pub fn render_tag_builder(
                                                 replace_trailing_token(&mut state.query_text, &rel.name);
                                                 state.ac_open = false;
                                                 state.query_focus_requested = true;
+                                                state.query_select_all_requested = false;
                                                 state.query_changed_at = Some(Instant::now());
                                             }
                                             row_i += 1;
@@ -567,6 +600,8 @@ pub fn render_tag_builder(
                             if let Some(q) = pick_query {
                                 state.query_text = q;
                                 submit_search = true;
+                                state.query_focused = false;
+                                resp.surrender_focus();
                             }
                         });
                 });
@@ -736,14 +771,22 @@ fn build_recent_display(state: &UiState, query: &str) -> Option<String> {
     let mut parts = Vec::new();
     let mut any_translated = false;
     for tok in query.split_whitespace() {
-        let clean = tok.trim_matches(|c| c == '(' || c == ')' || c == '-');
-        if let Some(tr) = state
+        let clean = tok.trim_matches(|c| c == '(' || c == ')' || c == '-' || c == '"');
+        let tr = state
             .ac_suggestions
             .iter()
             .chain(state.ac_related.iter())
             .find(|t| t.name.eq_ignore_ascii_case(clean))
             .and_then(|t| t.translated_name.as_deref())
-        {
+            .or_else(|| state.tag_translations.get(clean).map(String::as_str))
+            .or_else(|| {
+                state
+                    .tag_translations
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(clean))
+                    .map(|(_, v)| v.as_str())
+            });
+        if let Some(tr) = tr {
             parts.push(format!("{tok} ({tr})"));
             any_translated = true;
         } else {
@@ -767,11 +810,12 @@ fn current_trailing_token(query: &str) -> Option<String> {
 }
 
 fn replace_trailing_token(query: &mut String, replacement: &str) {
-    let formatted = if replacement.contains(' ') {
-        format!("\"{replacement}\"")
-    } else {
-        replacement.to_owned()
-    };
+    let formatted =
+        if replacement.contains(' ') || replacement.contains('(') || replacement.contains(')') {
+            format!("\"{replacement}\"")
+        } else {
+            replacement.to_owned()
+        };
     if let Some(pos) = query.rfind(char::is_whitespace) {
         let prefix = &query[..=pos];
         let tail = &query[pos + 1..];
@@ -780,5 +824,35 @@ fn replace_trailing_token(query: &mut String, replacement: &str) {
     } else {
         let lead: String = query.chars().take_while(|c| *c == '(' || *c == '-').collect();
         *query = format!("{lead}{formatted} ");
+    }
+}
+
+fn delete_last_tag(query: &mut String) {
+    let trimmed = query.trim_end();
+    if trimmed.is_empty() {
+        query.clear();
+        return;
+    }
+    if trimmed.ends_with('"') {
+        let without_end = &trimmed[..trimmed.len() - 1];
+        if let Some(open_q) = without_end.rfind('"') {
+            let before = trimmed[..open_q].trim_end();
+            *query = if before.is_empty() {
+                String::new()
+            } else {
+                format!("{before} ")
+            };
+            return;
+        }
+    }
+    if let Some(pos) = trimmed.rfind(char::is_whitespace) {
+        let before = trimmed[..pos].trim_end();
+        *query = if before.is_empty() {
+            String::new()
+        } else {
+            format!("{before} ")
+        };
+    } else {
+        query.clear();
     }
 }

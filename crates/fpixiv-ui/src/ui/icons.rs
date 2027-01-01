@@ -116,26 +116,30 @@ pub fn paint_download_all(painter: &Painter, center: Pos2, color: Color32) {
 }
 
 pub fn paint_link(painter: &Painter, center: Pos2, color: Color32) {
-    let s = Stroke::new(1.75, color);
-    // Crisp 45-degree two-link chain icon using smooth polylines
-    let bottom_left = vec![
-        center + Vec2::new(-0.5, -1.5),
-        center + Vec2::new(-3.8, 1.8),
-        center + Vec2::new(-4.5, 3.3),
-        center + Vec2::new(-3.3, 4.5),
-        center + Vec2::new(-1.8, 3.8),
-        center + Vec2::new(1.5, 0.5),
+    let s = Stroke::new(2.0, color);
+    // Two distinct open horizontal chain links + center connecting bar
+    let left_link = vec![
+        center + Vec2::new(-1.5, -3.5),
+        center + Vec2::new(-5.0, -3.5),
+        center + Vec2::new(-6.8, -1.8),
+        center + Vec2::new(-6.8, 1.8),
+        center + Vec2::new(-5.0, 3.5),
+        center + Vec2::new(-1.5, 3.5),
     ];
-    let top_right = vec![
-        center + Vec2::new(0.5, 1.5),
-        center + Vec2::new(3.8, -1.8),
-        center + Vec2::new(4.5, -3.3),
-        center + Vec2::new(3.3, -4.5),
-        center + Vec2::new(1.8, -3.8),
-        center + Vec2::new(-1.5, -0.5),
+    let right_link = vec![
+        center + Vec2::new(1.5, -3.5),
+        center + Vec2::new(5.0, -3.5),
+        center + Vec2::new(6.8, -1.8),
+        center + Vec2::new(6.8, 1.8),
+        center + Vec2::new(5.0, 3.5),
+        center + Vec2::new(1.5, 3.5),
     ];
-    painter.add(egui::Shape::line(bottom_left, s));
-    painter.add(egui::Shape::line(top_right, s));
+    painter.add(egui::Shape::line(left_link, s));
+    painter.add(egui::Shape::line(right_link, s));
+    painter.line_segment(
+        [center + Vec2::new(-3.2, 0.0), center + Vec2::new(3.2, 0.0)],
+        s,
+    );
 }
 
 pub fn paint_keyboard(painter: &Painter, center: Pos2, color: Color32) {

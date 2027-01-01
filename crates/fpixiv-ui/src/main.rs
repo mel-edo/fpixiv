@@ -120,6 +120,7 @@ impl FpixivApp {
 
         if focus_search {
             self.state.query_focus_requested = true;
+            self.state.query_select_all_requested = true;
         }
         if reload_home && !self.state.feed_loading {
             if !self.state.query_text.trim().is_empty() || self.state.feed_mode == FeedMode::Search {
@@ -584,15 +585,17 @@ impl eframe::App for FpixivApp {
                             || self.state.auth_status.is_authenticated;
                         let center = screen.center();
 
-                        // Stage 1: Welcome / Welcome back (0.0s .. 0.72s)
-                        if elapsed < 0.75 {
-                            let fade_in = (elapsed / 0.22).clamp(0.0, 1.0);
-                            let fade_out = 1.0 - ((elapsed - 0.50) / 0.24).clamp(0.0, 1.0);
+                        // Stage 1: Welcome / Welcome back (0.0s .. 0.92s) with smooth cubic crossfade
+                        if elapsed < 0.94 {
+                            let in_t = (elapsed / 0.28).clamp(0.0, 1.0);
+                            let fade_in = 1.0 - (1.0 - in_t).powi(3);
+                            let out_t = ((elapsed - 0.48) / 0.44).clamp(0.0, 1.0);
+                            let fade_out = 1.0 - (out_t * out_t * (3.0 - 2.0 * out_t));
                             let w_alpha = (fade_in * fade_out * alpha).clamp(0.0, 1.0);
-                            let slide_y = if elapsed > 0.50 {
-                                -6.0 * ((elapsed - 0.50) / 0.24).clamp(0.0, 1.0)
+                            let slide_y = if elapsed > 0.48 {
+                                -8.0 * out_t
                             } else {
-                                (1.0 - fade_in) * 6.0
+                                (1.0 - fade_in) * 8.0
                             };
                             let welcome_text =
                                 if is_logged_in { "Welcome back" } else { "Welcome" };
@@ -625,11 +628,12 @@ impl eframe::App for FpixivApp {
                             );
                         }
 
-                        // Stage 2 -> 3: f(px) morphing smoothly into f(ast) pixiv (0.56s+)
-                        if elapsed >= 0.56 {
-                            let brand_in = ((elapsed - 0.56) / 0.26).clamp(0.0, 1.0);
-                            let brand_slide = (1.0 - brand_in) * 6.0;
-                            let expand_t = ((elapsed - 0.92) / 0.45).clamp(0.0, 1.0);
+                        // Stage 2 -> 3: f(px) smoothly crossfading in and morphing into f(ast) pixiv
+                        if elapsed >= 0.54 {
+                            let in_t = ((elapsed - 0.54) / 0.40).clamp(0.0, 1.0);
+                            let brand_in = 1.0 - (1.0 - in_t).powi(3);
+                            let brand_slide = (1.0 - brand_in) * 8.0;
+                            let expand_t = ((elapsed - 0.96) / 0.45).clamp(0.0, 1.0);
                             let pct = if ready && anim_done {
                                 1.0
                             } else {

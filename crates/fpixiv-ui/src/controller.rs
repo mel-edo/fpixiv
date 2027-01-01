@@ -1070,6 +1070,13 @@ impl Controller {
                             if mode == FeedMode::Recommended && !page.items.is_empty() {
                                 self.save_persisted_home(state, &page.items, state.next_offset.clone());
                             }
+                            for art in &page.items {
+                                for t in &art.tags {
+                                    if let Some(ref tr) = t.translated_name {
+                                        state.tag_translations.insert(t.name.clone(), tr.clone());
+                                    }
+                                }
+                            }
                             state.raw_artworks = page.items;
                             state.recompute_filtered();
                             if was_force && !state.filtered_artworks.is_empty() {
@@ -1208,6 +1215,11 @@ impl Controller {
                 } => {
                     if run_id == state.ac_run_id {
                         state.ac_alias = alias;
+                        for t in autocomplete.iter().chain(related.iter()) {
+                            if let Some(ref tr) = t.translated_name {
+                                state.tag_translations.insert(t.name.clone(), tr.clone());
+                            }
+                        }
                         let max_ac = if state.ac_alias.is_some() { 4 } else { 5 };
                         state.ac_suggestions = autocomplete.into_iter().take(max_ac).collect();
                         let used = (if state.ac_alias.is_some() { 1 } else { 0 })

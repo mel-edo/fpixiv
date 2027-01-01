@@ -332,6 +332,7 @@ pub struct UiState {
     pub info_toast: Option<(String, Instant)>,
     pub query_focused: bool,
     pub query_focus_requested: bool,
+    pub query_select_all_requested: bool,
     pub query_changed_at: Option<Instant>,
     pub filter_dirty_at: Option<Instant>,
     pub local_filters: LocalFilters,
@@ -344,6 +345,7 @@ pub struct UiState {
     pub ac_related: Vec<Tag>,
     pub ac_idx: i32,
     pub ac_open: bool,
+    pub tag_translations: HashMap<String, String>,
 
     pub blacklisted_tags: Vec<String>,
     pub bl_input: String,
@@ -420,6 +422,7 @@ impl Default for UiState {
             info_toast: None,
             query_focused: false,
             query_focus_requested: false,
+            query_select_all_requested: false,
             query_changed_at: None,
             filter_dirty_at: None,
             local_filters: LocalFilters::default(),
@@ -432,6 +435,7 @@ impl Default for UiState {
             ac_related: Vec::new(),
             ac_idx: -1,
             ac_open: false,
+            tag_translations: HashMap::new(),
 
             blacklisted_tags: Vec::new(),
             bl_input: String::new(),
@@ -524,7 +528,15 @@ impl UiState {
                 ""
             };
             if let Ok(ast) = parse_query(q_for_ast) {
-                list.retain(|art| evaluate_artwork(&ast, art, &self.local_filters));
+                let effective_ast = if query_active_for_local
+                    && !self.local_filters.exact_tag_match
+                    && !ast_needs_local_tag_eval(&ast)
+                {
+                    fpixiv_core::query::parser::QueryNode::MatchAll
+                } else {
+                    ast
+                };
+                list.retain(|art| evaluate_artwork(&effective_ast, art, &self.local_filters));
             }
         }
 
@@ -583,5 +595,14 @@ impl UiState {
             })
             .map(|e| e.artwork.clone())
             .collect()
+    }
+}
+
+fn ast_needs_local_tag_eval(node: &fpixiv_core::query::parser::QueryNode) -> bool {
+    use fpixiv_core::query::parser::QueryNode;
+    match node {
+        QueryNode::MatchAll | QueryNode::Tag(_) => false,
+        QueryNode::Or(_) | QueryNode::Not(_) => true,
+        QueryNode::And(children) => children.iter().any(ast_needs_local_tag_eval),
     }
 }
