@@ -303,6 +303,8 @@ pub struct UiState {
     pub feed_cache: HashMap<String, CachedFeed>,
     pub feed_cache_order: Vec<String>,
     pub pending_home_feed: Option<CachedFeed>,
+    pub pending_home_shown_at: Option<Instant>,
+    pub pending_home_fade_out_at: Option<Instant>,
     pub crossfade_alpha: f32,
     pub crossfade_start: Option<Instant>,
 
@@ -386,6 +388,8 @@ impl Default for UiState {
             feed_cache: HashMap::new(),
             feed_cache_order: Vec::new(),
             pending_home_feed: None,
+            pending_home_shown_at: None,
+            pending_home_fade_out_at: None,
             crossfade_alpha: 1.0,
             crossfade_start: None,
 

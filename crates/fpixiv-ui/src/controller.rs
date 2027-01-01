@@ -373,6 +373,8 @@ impl Controller {
         let Some(pending) = state.pending_home_feed.take() else {
             return;
         };
+        state.pending_home_shown_at = None;
+        state.pending_home_fade_out_at = None;
         state.feed_mode = FeedMode::Recommended;
         state.feed_scroll_seq = state.feed_scroll_seq.wrapping_add(1);
         state.set_cached_feed("recommended".to_owned(), pending.clone());
@@ -993,6 +995,8 @@ impl Controller {
                             if changed {
                                 self.warm_top_thumbnails(&entry.items);
                                 state.pending_home_feed = Some(entry);
+                                state.pending_home_shown_at = Some(Instant::now());
+                                state.pending_home_fade_out_at = None;
                             } else {
                                 state.set_cached_feed("recommended".to_owned(), entry);
                             }

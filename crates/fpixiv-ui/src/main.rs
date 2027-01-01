@@ -230,46 +230,96 @@ impl eframe::App for FpixivApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(theme::BG_BASE))
             .show(ctx, |ui| {
-                // Pending Home Refresh Banner (only when viewer is closed)
-                if self.state.feed_mode == FeedMode::Recommended
-                    && self.state.pending_home_feed.is_some()
-                    && self.state.viewer.active_artwork.is_none()
+                // Pending Home Refresh Banner (auto-dismisses after 3s or fades out on other UI interaction)
+                if self.state.pending_home_shown_at.is_some()
+                    && self.state.pending_home_fade_out_at.is_none()
                 {
-                    egui::Area::new(egui::Id::new("pending_home_pill"))
-                        .order(egui::Order::Foreground)
-                        .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 106.0))
-                        .show(ctx, |ui| {
-                            let resp = egui::Frame::none()
-                                .fill(Color32::from_rgba_unmultiplied(23, 23, 23, 242))
-                                .stroke(Stroke::new(1.0, theme::BORDER_LIGHT))
-                                .rounding(Rounding::same(10.0))
-                                .inner_margin(egui::Margin::symmetric(14.0, 7.0))
-                                .shadow(egui::Shadow {
-                                    offset: Vec2::new(0.0, 6.0),
-                                    blur: 16.0,
-                                    spread: 0.0,
-                                    color: Color32::from_rgba_unmultiplied(0, 0, 0, 140),
-                                })
-                                .show(ui, |ui| {
-                                    ui.horizontal(|ui| {
-                                        let (ic_rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
-                                        ui::icons::paint_reload(ui.painter(), ic_rect.center(), 5.5, theme::SKY_400);
-                                        ui.label(
-                                            RichText::new("New artworks available, click to refresh")
-                                                .size(12.0)
-                                                .color(theme::TEXT_PRIMARY),
-                                        );
-                                    });
-                                })
-                                .response
-                                .interact(egui::Sense::click());
-                            if resp.hovered() {
-                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    let timed_out = self
+                        .state
+                        .pending_home_shown_at
+                        .is_some_and(|t| t.elapsed().as_secs_f32() >= 3.0);
+                    let interacted_elsewhere = self.state.feed_mode != FeedMode::Recommended
+                        || self.state.auth_open
+                        || self.state.settings_open
+                        || self.state.query_focused
+                        || self.state.viewer.active_artwork.is_some();
+                    if timed_out || interacted_elsewhere {
+                        self.state.pending_home_fade_out_at = Some(Instant::now());
+                    }
+                }
+
+                if let Some(shown_at) = self.state.pending_home_shown_at {
+                    if self.state.pending_home_feed.is_some() {
+                        let fade_in = (shown_at.elapsed().as_secs_f32() / 0.18).clamp(0.0, 1.0);
+                        let fade_out = match self.state.pending_home_fade_out_at {
+                            Some(fo) => {
+                                let t = (fo.elapsed().as_secs_f32() / 0.22).clamp(0.0, 1.0);
+                                if t >= 1.0 {
+                                    self.state.pending_home_shown_at = None;
+                                    self.state.pending_home_fade_out_at = None;
+                                    0.0
+                                } else {
+                                    1.0 - t
+                                }
                             }
-                            if resp.clicked() {
-                                self.ctrl.apply_pending_home_feed(&mut self.state);
+                            None => 1.0,
+                        };
+                        let p_alpha = fade_in.min(fade_out);
+                        if p_alpha > 0.01 {
+                            if p_alpha < 1.0 || self.state.pending_home_fade_out_at.is_none() {
+                                ctx.request_repaint();
                             }
-                        });
+                            egui::Area::new(egui::Id::new("pending_home_pill"))
+                                .order(egui::Order::Foreground)
+                                .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 106.0))
+                                .show(ctx, |ui| {
+                                    ui.multiply_opacity(p_alpha);
+                                    let resp = egui::Frame::none()
+                                        .fill(Color32::from_rgba_unmultiplied(23, 23, 23, 242))
+                                        .stroke(Stroke::new(1.0, theme::BORDER_LIGHT))
+                                        .rounding(Rounding::same(10.0))
+                                        .inner_margin(egui::Margin::symmetric(14.0, 7.0))
+                                        .shadow(egui::Shadow {
+                                            offset: Vec2::new(0.0, 6.0),
+                                            blur: 16.0,
+                                            spread: 0.0,
+                                            color: Color32::from_rgba_unmultiplied(0, 0, 0, 140),
+                                        })
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                let (ic_rect, _) = ui.allocate_exact_size(
+                                                    Vec2::splat(16.0),
+                                                    egui::Sense::hover(),
+                                                );
+                                                ui::icons::paint_reload(
+                                                    ui.painter(),
+                                                    ic_rect.center(),
+                                                    5.5,
+                                                    theme::SKY_400,
+                                                );
+                                                ui.label(
+                                                    RichText::new(
+                                                        "New artworks available, click to refresh",
+                                                    )
+                                                    .size(12.0)
+                                                    .color(theme::TEXT_PRIMARY),
+                                                );
+                                            });
+                                        })
+                                        .response
+                                        .interact(egui::Sense::click());
+                                    if resp.hovered() {
+                                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    }
+                                    if resp.clicked() {
+                                        self.ctrl.apply_pending_home_feed(&mut self.state);
+                                    }
+                                });
+                        }
+                    } else {
+                        self.state.pending_home_shown_at = None;
+                        self.state.pending_home_fade_out_at = None;
+                    }
                 }
 
                 if let Some(deadline) = self.state.feed_predecoding_until {
