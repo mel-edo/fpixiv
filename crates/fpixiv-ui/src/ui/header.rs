@@ -17,12 +17,26 @@ pub fn render_header(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(10.0, 6.0);
 
-        // Wordmark button -> Go Home
+        // Wordmark button -> Go Home (vertically aligned with 30px topbar buttons)
         let logo_clicked = if let Some((tex_id, size)) = wordmark {
-            let scaled = size * (26.0 / size.y.max(1.0));
-            ui.add(egui::ImageButton::new((tex_id, scaled)).frame(false))
-                .on_hover_text("Go to Home")
-                .clicked()
+            let scaled = size * (24.0 / size.y.max(1.0));
+            let (rect, resp) =
+                ui.allocate_exact_size(Vec2::new(scaled.x + 4.0, 30.0), Sense::click());
+            let draw_rect = egui::Rect::from_center_size(
+                rect.center() + Vec2::new(0.0, 2.0),
+                scaled,
+            );
+            let alpha = if resp.hovered() { 230 } else { 255 };
+            ui.painter().image(
+                tex_id,
+                draw_rect,
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)),
+                Color32::from_rgba_unmultiplied(255, 255, 255, alpha),
+            );
+            if resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            resp.on_hover_text("Go to Home").clicked()
         } else {
             ui.button(RichText::new("fpixiv").strong().size(18.0).color(SKY_400))
                 .clicked()
