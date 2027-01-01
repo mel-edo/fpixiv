@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/fpixiv-core",
+    "crates/fpixiv-ui",
+]
+
+[workspace.package]
+version = "1.0.1"
+edition = "2021"
+license = "MIT"
+authors = ["fpixiv"]
