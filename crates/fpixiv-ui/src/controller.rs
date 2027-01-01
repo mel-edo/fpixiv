@@ -493,6 +493,7 @@ impl Controller {
         }
 
         let illust_id = artwork.id;
+        let is_ugoira = artwork.is_ugoira;
         state.viewer.queue.retain(|a| a.id != illust_id);
         state.viewer.open_seq = state.viewer.open_seq.wrapping_add(1);
         state.viewer.closing_start = None;
@@ -506,11 +507,16 @@ impl Controller {
         state.viewer.last_prefetch_sig = None;
         state.viewer.last_hscroll_page = None;
         state.viewer.hscroll_offset = 0.0;
+        state.viewer.ugoira = None;
+        state.viewer.ugoira_loading = false;
         state.viewer.active_artwork = Some(artwork);
         state.viewer.comments = Some(CommentsState::new(illust_id));
         state.viewer.related = Some(RelatedState::new(illust_id));
 
         self.load_related(state, illust_id, None, false);
+        if is_ugoira {
+            self.load_ugoira(state, illust_id);
+        }
     }
 
     pub fn close_viewer(&self, state: &mut UiState) {
@@ -533,6 +539,8 @@ impl Controller {
         state.viewer.open_anim_start = None;
         state.viewer.history_stack.clear();
         state.viewer.show_comments = false;
+        state.viewer.ugoira = None;
+        state.viewer.ugoira_loading = false;
         state.viewer.last_prefetch_sig = None;
         state.viewer.related = None;
         state.viewer.comments = None;
@@ -951,7 +959,63 @@ impl Controller {
         });
     }
 
-    pub fn process_events(&self, state: &mut UiState, rx: &mut mpsc::UnboundedReceiver<AppEvent>) {
+    pub fn load_ugoira(&self, state: &mut UiState, illust_id: u64) {
+        state.viewer.ugoira_loading = true;
+        let core = Arc::clone(&self.core);
+        let tx = self.tx.clone();
+        self.runtime.spawn(async move {
+            let res: Result<Vec<(egui::ColorImage, u64)>, String> = async {
+                let meta = core
+                    .pixiv
+                    .get_ugoira_metadata(illust_id)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                let zip_bytes = core
+                    .pixiv
+                    .fetch_ugoira_zip(&meta.zip_url)
+                    .await
+                    .map_err(|e| e.to_string())?;
+
+                tokio::task::spawn_blocking(move || {
+                    use std::io::Read;
+                    let cursor = std::io::Cursor::new(zip_bytes);
+                    let mut archive =
+                        zip::ZipArchive::new(cursor).map_err(|e| e.to_string())?;
+                    let mut out = Vec::with_capacity(meta.frames.len());
+                    for frame in &meta.frames {
+                        let mut file = archive
+                            .by_name(&frame.file)
+                            .map_err(|e| e.to_string())?;
+                        let mut buf = Vec::new();
+                        file.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+                        let dyn_img =
+                            image::load_from_memory(&buf).map_err(|e| e.to_string())?;
+                        let rgba = dyn_img.to_rgba8();
+                        let size = [rgba.width() as usize, rgba.height() as usize];
+                        let color_img =
+                            egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
+                        out.push((color_img, frame.delay));
+                    }
+                    Ok(out)
+                })
+                .await
+                .map_err(|e| e.to_string())?
+            }
+            .await;
+
+            let _ = tx.send(AppEvent::UgoiraLoaded {
+                illust_id,
+                result: res,
+            });
+        });
+    }
+
+    pub fn process_events(
+        &self,
+        ctx: &egui::Context,
+        state: &mut UiState,
+        rx: &mut mpsc::UnboundedReceiver<AppEvent>,
+    ) {
         while let Ok(evt) = rx.try_recv() {
             match evt {
                 AppEvent::AuthUpdated(status) => {
@@ -1265,6 +1329,43 @@ impl Controller {
                         }
                         Err(e) => {
                             comments.error = Some(e);
+                        }
+                    }
+                }
+                AppEvent::UgoiraLoaded { illust_id, result } => {
+                    if !state
+                        .viewer
+                        .active_artwork
+                        .as_ref()
+                        .is_some_and(|a| a.id == illust_id)
+                    {
+                        continue;
+                    }
+                    state.viewer.ugoira_loading = false;
+                    match result {
+                        Ok(frames) => {
+                            let handles = frames
+                                .into_iter()
+                                .enumerate()
+                                .map(|(i, (img, delay))| {
+                                    let tex = ctx.load_texture(
+                                        format!("ugoira_{illust_id}_{i}"),
+                                        img,
+                                        egui::TextureOptions::LINEAR,
+                                    );
+                                    (tex, delay)
+                                })
+                                .collect();
+                            state.viewer.ugoira = Some(crate::state::UgoiraPlayback {
+                                illust_id,
+                                frames: handles,
+                                current_frame: 0,
+                                last_advance: Instant::now(),
+                                playing: true,
+                            });
+                        }
+                        Err(_) => {
+                            state.show_toast("Failed to load Ugoira animation");
                         }
                     }
                 }

@@ -15,6 +15,7 @@ fpixiv-core = { path = "../fpixiv-core" }
 eframe = { version = "0.30", default-features = false, features = ["wgpu", "x11", "wayland", "default_fonts"] }
 egui = "0.30"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
 resvg = "0.44"
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }

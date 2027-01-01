@@ -116,32 +116,26 @@ pub fn paint_download_all(painter: &Painter, center: Pos2, color: Color32) {
 }
 
 pub fn paint_link(painter: &Painter, center: Pos2, color: Color32) {
-    let s = Stroke::new(1.7, color);
-    // Two interlocking angled link loops
-    painter.line_segment(
-        [center + Vec2::new(-5.0, 1.5), center + Vec2::new(-1.5, 5.0)],
-        s,
-    );
-    painter.line_segment(
-        [center + Vec2::new(-5.0, 1.5), center + Vec2::new(-1.0, -2.5)],
-        s,
-    );
-    painter.line_segment(
-        [center + Vec2::new(-1.5, 5.0), center + Vec2::new(2.5, 1.0)],
-        s,
-    );
-    painter.line_segment(
-        [center + Vec2::new(1.5, -5.0), center + Vec2::new(5.0, -1.5)],
-        s,
-    );
-    painter.line_segment(
-        [center + Vec2::new(1.5, -5.0), center + Vec2::new(-2.5, -1.0)],
-        s,
-    );
-    painter.line_segment(
-        [center + Vec2::new(5.0, -1.5), center + Vec2::new(1.0, 2.5)],
-        s,
-    );
+    let s = Stroke::new(1.75, color);
+    // Crisp 45-degree two-link chain icon using smooth polylines
+    let bottom_left = vec![
+        center + Vec2::new(-0.5, -1.5),
+        center + Vec2::new(-3.8, 1.8),
+        center + Vec2::new(-4.5, 3.3),
+        center + Vec2::new(-3.3, 4.5),
+        center + Vec2::new(-1.8, 3.8),
+        center + Vec2::new(1.5, 0.5),
+    ];
+    let top_right = vec![
+        center + Vec2::new(0.5, 1.5),
+        center + Vec2::new(3.8, -1.8),
+        center + Vec2::new(4.5, -3.3),
+        center + Vec2::new(3.3, -4.5),
+        center + Vec2::new(1.8, -3.8),
+        center + Vec2::new(-1.5, -0.5),
+    ];
+    painter.add(egui::Shape::line(bottom_left, s));
+    painter.add(egui::Shape::line(top_right, s));
 }
 
 pub fn paint_keyboard(painter: &Painter, center: Pos2, color: Color32) {

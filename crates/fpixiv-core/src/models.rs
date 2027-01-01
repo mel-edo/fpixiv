@@ -17,6 +17,8 @@ pub struct Artwork {
     pub total_view: u32,
     pub is_ai_generated: bool,
     pub is_bookmarked: bool,
+    #[serde(default)]
+    pub is_ugoira: bool,
     pub create_date: String,
 }
 
@@ -119,6 +121,20 @@ pub struct Comment {
     pub user_name: String,
     pub user_avatar_url: String,
     pub has_replies: bool,
+    #[serde(default)]
+    pub stamp_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UgoiraFrame {
+    pub file: String,
+    pub delay: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UgoiraMetadata {
+    pub zip_url: String,
+    pub frames: Vec<UgoiraFrame>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1179,8 +1179,8 @@ pub fn render_shortcuts_modal(ctx: &egui::Context, state: &mut UiState) {
         ctx,
         "shortcuts_modal_card",
         "Keyboard & Mouse Shortcuts",
-        480.0,
-        470.0,
+        820.0,
+        390.0,
         &mut open,
         |ui| {
             let draw_section = |ui: &mut egui::Ui, title: &str, rows: &[(&str, &str)]| {
@@ -1188,7 +1188,7 @@ pub fn render_shortcuts_modal(ctx: &egui::Context, state: &mut UiState) {
                 ui.add_space(6.0);
                 for (keys, desc) in rows {
                     ui.horizontal(|ui| {
-                        ui.allocate_ui(Vec2::new(175.0, 22.0), |ui| {
+                        ui.allocate_ui(Vec2::new(172.0, 22.0), |ui| {
                             egui::Frame::none()
                                 .fill(BG_BASE)
                                 .stroke(Stroke::new(1.0, BORDER))
@@ -1209,40 +1209,42 @@ pub fn render_shortcuts_modal(ctx: &egui::Context, state: &mut UiState) {
                 }
             };
 
-            draw_section(
-                ui,
-                "FEED & GLOBAL",
-                &[
-                    ("/  or  Ctrl+K", "Focus search bar"),
-                    ("↑ / ↓  (Search)", "Navigate suggestions / history"),
-                    ("Delete  (History)", "Remove highlighted recent search"),
-                    ("Ctrl+R / Cmd+R", "Clear search & refresh feed"),
-                    ("Ctrl+ = / - / 0", "Adjust UI zoom (75%–150%)"),
-                    ("Ctrl+Click / Middle Click", "Add artwork to Up Next queue"),
-                    ("Right-Click Card", "Quick actions (Queue, Copy, Save)"),
-                ],
-            );
+            ui.columns(2, |cols| {
+                cols[0].vertical(|ui| {
+                    draw_section(
+                        ui,
+                        "FEED & GLOBAL",
+                        &[
+                            ("/  or  Ctrl+K", "Focus search bar"),
+                            ("↑ / ↓  (Search)", "Navigate suggestions / history"),
+                            ("Delete  (History)", "Remove highlighted recent search"),
+                            ("Ctrl+R / Cmd+R", "Clear search & refresh feed"),
+                            ("Ctrl+ = / - / 0", "Adjust UI zoom (75%–150%)"),
+                            ("Ctrl+Click / Middle Click", "Add artwork to Up Next queue"),
+                            ("Right-Click Card", "Quick actions (Queue, Copy, Save)"),
+                        ],
+                    );
+                });
 
-            ui.add_space(12.0);
-            ui.separator();
-            ui.add_space(10.0);
-
-            draw_section(
-                ui,
-                "VIEWER",
-                &[
-                    ("← / →  or  A / D", "Previous / Next page or artwork"),
-                    ("↑ / ↓", "Scroll viewer / related artworks"),
-                    ("Space  /  Double-click", "Toggle Fit / Zoom"),
-                    ("Ctrl + Scroll", "Zoom at cursor"),
-                    ("O", "Toggle Original quality"),
-                    ("B", "Bookmark / Unbookmark"),
-                    ("C", "Toggle Comments"),
-                    ("Alt + ←  /  Mouse Back", "Previous artwork in history"),
-                    ("Click tag (Shift / Alt)", "Search tag (AND / NOT / OR)"),
-                    ("Esc / Click outside", "Close viewer"),
-                ],
-            );
+                cols[1].vertical(|ui| {
+                    draw_section(
+                        ui,
+                        "VIEWER",
+                        &[
+                            ("← / →  or  A / D", "Previous / Next page or artwork"),
+                            ("↑ / ↓", "Scroll viewer / related artworks"),
+                            ("Space  /  Double-click", "Toggle Fit / Zoom"),
+                            ("Ctrl + Scroll", "Zoom at cursor"),
+                            ("O", "Toggle Original quality"),
+                            ("B", "Bookmark / Unbookmark"),
+                            ("C", "Toggle Comments"),
+                            ("Alt + ←  /  Mouse Back", "Previous artwork in history"),
+                            ("Click tag (Shift / Alt)", "Search tag (AND / NOT / OR)"),
+                            ("Esc / Click outside", "Close viewer"),
+                        ],
+                    );
+                });
+            });
         },
     );
 

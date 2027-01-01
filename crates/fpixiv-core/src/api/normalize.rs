@@ -32,6 +32,8 @@ pub struct RawIllust {
     pub illust_ai_type: u8,
     #[serde(default)]
     pub is_bookmarked: bool,
+    #[serde(default, rename = "type")]
+    pub illust_type: String,
     pub create_date: String,
 }
 
@@ -111,6 +113,14 @@ pub struct RawComment {
     pub user: RawCommentUser,
     #[serde(default)]
     pub has_replies: bool,
+    #[serde(default)]
+    pub stamp: Option<RawCommentStamp>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RawCommentStamp {
+    #[serde(default)]
+    pub stamp_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -173,6 +183,7 @@ impl From<RawIllust> for Artwork {
             total_view: raw.total_view,
             is_ai_generated: raw.illust_ai_type == 2,
             is_bookmarked: raw.is_bookmarked,
+            is_ugoira: raw.illust_type == "ugoira",
             create_date: raw.create_date,
         }
     }
@@ -201,6 +212,7 @@ impl From<RawCommentsResponse> for PaginatedComments {
                     user_name: c.user.name,
                     user_avatar_url: c.user.profile_image_urls.medium,
                     has_replies: c.has_replies,
+                    stamp_url: c.stamp.and_then(|s| s.stamp_url),
                 })
                 .collect(),
             next_offset: raw.next_url.as_deref().and_then(extract_next_offset),

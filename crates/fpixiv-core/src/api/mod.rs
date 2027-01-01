@@ -9,7 +9,7 @@ use std::time::Duration;
 use crate::error::{AppError, AppResult};
 use crate::models::{
     Artwork, AuthStatus, PaginatedArtworks, PaginatedComments, SearchParams, SearchSort,
-    SearchTarget, Tag,
+    SearchTarget, Tag, UgoiraFrame, UgoiraMetadata,
 };
 use auth::{AuthManager, APP_API_USER_AGENT};
 use normalize::{
@@ -351,6 +351,47 @@ impl PixivClient {
         let page: PaginatedComments = raw.into();
         self.comments_cache.insert(cache_key, page.clone()).await;
         Ok(page)
+    }
+
+    /// Fetches Ugoira frame timings and zip URL for an animated artwork.
+    pub async fn get_ugoira_metadata(&self, illust_id: u64) -> AppResult<UgoiraMetadata> {
+        #[derive(serde::Deserialize)]
+        struct RawUgoiraResp {
+            ugoira_metadata: RawUgoiraMeta,
+        }
+        #[derive(serde::Deserialize)]
+        struct RawUgoiraMeta {
+            zip_urls: RawUgoiraZipUrls,
+            frames: Vec<UgoiraFrame>,
+        }
+        #[derive(serde::Deserialize)]
+        struct RawUgoiraZipUrls {
+            medium: String,
+        }
+
+        let query = vec![("illust_id", illust_id.to_string())];
+        let raw: RawUgoiraResp = self.get_app_api("/v1/ugoira/metadata", &query).await?;
+        Ok(UgoiraMetadata {
+            zip_url: raw.ugoira_metadata.zip_urls.medium,
+            frames: raw.ugoira_metadata.frames,
+        })
+    }
+
+    /// Downloads an Ugoira zip archive from `i.pximg.net` with the required Referer header.
+    pub async fn fetch_ugoira_zip(&self, zip_url: &str) -> AppResult<Vec<u8>> {
+        let resp = self
+            .client
+            .get(zip_url)
+            .header("Referer", "https://www.pixiv.net/")
+            .send()
+            .await?;
+        if !resp.status().is_success() {
+            return Err(AppError::ApiError {
+                status: resp.status().as_u16(),
+                message: "failed to download ugoira zip".into(),
+            });
+        }
+        Ok(resp.bytes().await?.to_vec())
     }
 
     /// Tests connectivity using the stored OAuth refresh token (and/or PHPSESSID).

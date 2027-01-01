@@ -553,6 +553,16 @@ fn draw_badges(painter: &egui::Painter, card_rect: Rect, art: &Artwork) {
     let mut rx = card_rect.max.x - 6.0;
     let ty = card_rect.min.y + 6.0;
 
+    if art.is_ugoira {
+        rx -= draw_pill(
+            painter,
+            rx,
+            ty,
+            "GIF",
+            Color32::from_rgba_unmultiplied(14, 165, 233, 225),
+            Color32::WHITE,
+        ) + 4.0;
+    }
     if art.page_count > 1 {
         let label = format!("{}P", art.page_count);
         rx -= draw_pill(

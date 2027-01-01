@@ -48,6 +48,7 @@ mod tests {
             total_view: 1000,
             is_ai_generated: is_ai,
             is_bookmarked: false,
+            is_ugoira: false,
             create_date: "2026-01-01T00:00:00+09:00".into(),
         }
     }

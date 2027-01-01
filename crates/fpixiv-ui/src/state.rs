@@ -156,6 +156,10 @@ pub enum AppEvent {
         append: bool,
         result: Result<PaginatedComments, String>,
     },
+    UgoiraLoaded {
+        illust_id: u64,
+        result: Result<Vec<(egui::ColorImage, u64)>, String>,
+    },
     DownloadFinished(Result<DownloadReport, String>),
     CacheEvicted(Result<usize, String>),
 }
@@ -210,6 +214,14 @@ impl CommentsState {
     }
 }
 
+pub struct UgoiraPlayback {
+    pub illust_id: u64,
+    pub frames: Vec<(egui::TextureHandle, u64)>,
+    pub current_frame: usize,
+    pub last_advance: Instant,
+    pub playing: bool,
+}
+
 pub struct ViewerState {
     pub active_artwork: Option<Artwork>,
     pub open_seq: u64,
@@ -234,6 +246,8 @@ pub struct ViewerState {
     pub toast: Option<(String, Option<String>, bool, Instant)>,
     pub related: Option<RelatedState>,
     pub comments: Option<CommentsState>,
+    pub ugoira: Option<UgoiraPlayback>,
+    pub ugoira_loading: bool,
 }
 
 impl Default for ViewerState {
@@ -262,6 +276,8 @@ impl Default for ViewerState {
             toast: None,
             related: None,
             comments: None,
+            ugoira: None,
+            ugoira_loading: false,
         }
     }
 }

@@ -316,7 +316,13 @@ pub fn render_viewer(
             let body_rect = ui.available_rect_before_wrap();
             let mut stage_w = body_rect.width();
             let meta_w = if state.viewer.show_metadata { 280.0 } else { 0.0 };
-            let comments_w = if state.viewer.show_comments { 300.0 } else { 0.0 };
+            let comm_anim = ctx.animate_bool_with_time(
+                egui::Id::new("viewer_comments_anim"),
+                state.viewer.show_comments,
+                0.18,
+            );
+            let comm_ease = 1.0 - (1.0 - comm_anim).powi(3);
+            let comments_w = 300.0 * comm_ease;
             stage_w = (stage_w - meta_w - comments_w).max(300.0);
             let body_h = body_rect.height().max(200.0);
 
@@ -584,7 +590,7 @@ pub fn render_viewer(
                 side_x += meta_w;
             }
 
-            if state.viewer.show_comments {
+            if comm_ease > 0.01 {
                 let comm_rect = Rect::from_min_size(
                     Pos2::new(side_x, body_rect.min.y),
                     Vec2::new(comments_w, body_h),
@@ -595,6 +601,7 @@ pub fn render_viewer(
                         .layout(egui::Layout::top_down(egui::Align::Min)),
                     |ui| {
                         ui.set_clip_rect(comm_rect);
+                        ui.multiply_opacity(comm_ease);
                         render_comments_drawer(ui, state, ctrl, body_h);
                     },
                 );
@@ -615,6 +622,7 @@ pub fn render_viewer(
                         .order(egui::Order::Foreground)
                         .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -20.0))
                         .show(ctx, |ui| {
+                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                             ui.multiply_opacity(t_alpha);
                             egui::Frame::none()
                                 .fill(BG_SURFACE)
@@ -836,17 +844,91 @@ fn render_single_or_hstrip_stage(
             }
 
             let stage_painter = ui.painter().with_clip_rect(stage_rect);
-            draw_progressive_image(
-                &stage_painter,
-                ctx,
-                textures,
-                art,
-                page_idx,
-                page_urls,
-                state.viewer.quality,
-                target_rect,
-                1.0,
-            );
+            let mut drew_ugoira = false;
+            if art.is_ugoira {
+                if let Some(ref mut ugoira) = state.viewer.ugoira {
+                    if ugoira.illust_id == art.id && !ugoira.frames.is_empty() {
+                        if ugoira.playing {
+                            let delay = ugoira.frames[ugoira.current_frame].1.max(16);
+                            let elapsed = ugoira.last_advance.elapsed().as_millis() as u64;
+                            if elapsed >= delay {
+                                ugoira.current_frame =
+                                    (ugoira.current_frame + 1) % ugoira.frames.len();
+                                ugoira.last_advance = std::time::Instant::now();
+                                let next_delay = ugoira.frames[ugoira.current_frame].1.max(16);
+                                ctx.request_repaint_after(std::time::Duration::from_millis(
+                                    next_delay,
+                                ));
+                            } else {
+                                ctx.request_repaint_after(std::time::Duration::from_millis(
+                                    delay - elapsed,
+                                ));
+                            }
+                        }
+                        let tex_id = ugoira.frames[ugoira.current_frame].0.id();
+                        stage_painter.image(
+                            tex_id,
+                            target_rect,
+                            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
+                        drew_ugoira = true;
+                    }
+                }
+            }
+            if !drew_ugoira {
+                draw_progressive_image(
+                    &stage_painter,
+                    ctx,
+                    textures,
+                    art,
+                    page_idx,
+                    page_urls,
+                    state.viewer.quality,
+                    target_rect,
+                    1.0,
+                );
+            }
+
+            if art.is_ugoira {
+                let pill_pos = Pos2::new(stage_rect.min.x + 16.0, stage_rect.max.y - 36.0);
+                let pill_rect = Rect::from_min_size(pill_pos, Vec2::new(96.0, 24.0));
+                let pill_resp =
+                    ui.interact(pill_rect, ui.id().with("ugoira_toggle"), Sense::click());
+                let label = if state.viewer.ugoira_loading {
+                    "Loading GIF..."
+                } else if state.viewer.ugoira.as_ref().is_some_and(|u| u.playing) {
+                    "GIF · Playing"
+                } else {
+                    "GIF · Paused"
+                };
+                ui.painter().rect(
+                    pill_rect,
+                    Rounding::same(12.0),
+                    if pill_resp.hovered() {
+                        BG_ELEVATED
+                    } else {
+                        Color32::from_rgba_unmultiplied(12, 12, 12, 195)
+                    },
+                    Stroke::new(1.0, BORDER),
+                );
+                ui.painter().text(
+                    pill_rect.center(),
+                    Align2::CENTER_CENTER,
+                    label,
+                    egui::FontId::proportional(11.0),
+                    Color32::WHITE,
+                );
+                if pill_resp.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                if pill_resp.clicked() {
+                    if let Some(ref mut ugoira) = state.viewer.ugoira {
+                        ugoira.playing = !ugoira.playing;
+                        ugoira.last_advance = std::time::Instant::now();
+                    }
+                }
+            }
 
             if !was_zoomed
                 && !just_toggled_zoom
@@ -1339,7 +1421,17 @@ fn render_comments_drawer(ui: &mut egui::Ui, state: &mut UiState, ctrl: &Control
                 } else {
                     for c in &items {
                         ui.label(RichText::new(&c.user_name).strong().size(11.5).color(SKY_400));
-                        ui.label(RichText::new(&c.comment).size(12.0).color(TEXT_PRIMARY));
+                        let body = c.comment.trim();
+                        if body.is_empty() {
+                            let label = if c.stamp_url.is_some() {
+                                "[Sticker]"
+                            } else {
+                                "[Sticker / Icon]"
+                            };
+                            ui.label(RichText::new(label).italics().size(11.5).color(TEXT_MUTED));
+                        } else {
+                            ui.label(RichText::new(body).size(12.0).color(TEXT_PRIMARY));
+                        }
                         ui.add_space(6.0);
                         ui.separator();
                     }

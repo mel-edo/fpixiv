@@ -150,7 +150,7 @@ impl eframe::App for FpixivApp {
         }
 
         self.textures.begin_frame(ctx);
-        self.ctrl.process_events(&mut self.state, &mut self.rx);
+        self.ctrl.process_events(ctx, &mut self.state, &mut self.rx);
         self.handle_global_shortcuts(ctx);
 
         // Boost vertical scroll speed and support ArrowUp/ArrowDown scrolling in both feed and viewer.
@@ -467,6 +467,7 @@ impl eframe::App for FpixivApp {
                     .order(egui::Order::Foreground)
                     .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -20.0))
                     .show(ctx, |ui| {
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                         ui.multiply_opacity(t_alpha);
                         egui::Frame::none()
                             .fill(Color32::from_rgb(69, 10, 10))
@@ -523,6 +524,7 @@ impl eframe::App for FpixivApp {
                     .order(egui::Order::Foreground)
                     .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, y_off))
                     .show(ctx, |ui| {
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                         ui.multiply_opacity(t_alpha);
                         egui::Frame::none()
                             .fill(Color32::from_rgba_unmultiplied(24, 24, 27, 238))

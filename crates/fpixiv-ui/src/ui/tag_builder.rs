@@ -119,8 +119,8 @@ pub fn render_tag_builder(
         let total_w = ui.available_width();
         let has_count = !state.raw_artworks.is_empty()
             && (!state.query_text.trim().is_empty() || state.active_filter_count() > 0);
-        let filters_w = 536.0;
-        let input_w = (total_w - filters_w - 64.0 - 28.0).max(200.0);
+        let filters_w = 556.0 + if state.active_filter_count() > 0 { 56.0 } else { 0.0 };
+        let input_w = (total_w - filters_w - 64.0 - 28.0).max(160.0);
         let edit_id = egui::Id::new("main_search_input");
 
         let has_query = !state.query_text.is_empty();
@@ -246,6 +246,11 @@ pub fn render_tag_builder(
             state.ac_open = false;
             state.recent_idx = -1;
             ctx.request_repaint();
+        } else if prev_focused && !state.query_focused {
+            let trimmed = state.query_text.trim().to_owned();
+            if !trimmed.is_empty() && fpixiv_core::query::parse_query(&trimmed).is_ok() {
+                record_recent_search(state, ctrl, &trimmed);
+            }
         }
 
         if resp.changed() {
@@ -266,6 +271,8 @@ pub fn render_tag_builder(
         if resp.has_focus() && ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
             submit_search = true;
             state.ac_open = false;
+            resp.surrender_focus();
+            state.query_focused = false;
         }
 
         if ui
@@ -586,11 +593,7 @@ pub fn render_tag_builder(
             } else if state.query_text != state.last_submitted_query
                 && fpixiv_core::query::parse_query(&state.query_text).is_ok()
             {
-                let trimmed = state.query_text.trim().to_owned();
                 state.last_submitted_query = state.query_text.clone();
-                if !trimmed.is_empty() {
-                    record_recent_search(state, ctrl, &trimmed);
-                }
                 ctrl.load_feed(state, Some(FeedMode::Search), true, false);
             }
         } else {
