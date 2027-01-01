@@ -24,31 +24,121 @@ pub fn render_up_next_queue(
 
     let area_id = egui::Id::new("up_next_queue_area");
     let prev_hovered = ctx.data_mut(|d| d.get_temp::<bool>(area_id).unwrap_or(false));
-    let anim_t = ctx.animate_bool_with_time(area_id.with("anim"), prev_hovered, 0.22);
+    let anim_t = ctx.animate_bool_with_time(area_id.with("anim"), prev_hovered, 0.18);
     let ease = 1.0 - (1.0 - anim_t).powi(3);
 
+    let mut open_idx = None;
+    let mut remove_idx = None;
+    let mut clear_queue = false;
+    let mut hover_rect: Option<Rect> = None;
+    let mut hover_layer: Option<egui::LayerId> = None;
+
     let count = state.viewer.queue.len();
-    let thumb = 40.0 + (64.0 - 40.0) * ease;
-    let gap = 6.0 + 2.0 * ease;
 
-    let collapsed_cols = count.min(2) as f32;
-    let expanded_cols = count.min(3).max(2) as f32;
-    let collapsed_w = (collapsed_cols * 40.0 + (collapsed_cols - 1.0).max(0.0) * 6.0).max(116.0);
-    let expanded_w = (expanded_cols * 64.0 + (expanded_cols - 1.0).max(0.0) * 8.0).max(140.0);
-    let box_w = collapsed_w + (expanded_w - collapsed_w) * ease;
+    // Render collapsed view fading out
+    let collapsed_alpha = 1.0 - ease;
+    if collapsed_alpha > 0.01 {
+        let cols = count.min(2) as f32;
+        let box_w = (cols * 40.0 + (cols - 1.0).max(0.0) * 6.0).max(116.0);
+        let resp = render_queue_panel(
+            ctx,
+            area_id.with("collapsed"),
+            state,
+            textures,
+            collapsed_alpha,
+            40.0,
+            6.0,
+            2,
+            count.min(2),
+            box_w,
+            40.0,
+            false,
+            collapsed_alpha >= 0.5,
+            &mut open_idx,
+            &mut remove_idx,
+            &mut clear_queue,
+        );
+        if hover_rect.is_none() {
+            hover_rect = Some(resp.rect);
+            hover_layer = Some(resp.layer_id);
+        }
+    }
 
-    let expanded_rows = ((count as f32 / 3.0).ceil()).clamp(1.0, 2.0);
-    let collapsed_h = 40.0f32;
-    let expanded_h = expanded_rows * 64.0 + (expanded_rows - 1.0) * 8.0;
-    let box_h = collapsed_h + (expanded_h - collapsed_h) * ease;
+    // Render expanded view fading in
+    if ease > 0.01 {
+        let cols_f = count.min(3).max(2) as f32;
+        let box_w = (cols_f * 64.0 + (cols_f - 1.0).max(0.0) * 8.0).max(140.0);
+        let rows = ((count as f32 / 3.0).ceil()).clamp(1.0, 2.0);
+        let box_h = rows * 64.0 + (rows - 1.0) * 8.0;
+        let resp = render_queue_panel(
+            ctx,
+            area_id.with("expanded"),
+            state,
+            textures,
+            ease,
+            64.0,
+            8.0,
+            3,
+            count,
+            box_w,
+            box_h,
+            count > 6,
+            ease >= 0.5,
+            &mut open_idx,
+            &mut remove_idx,
+            &mut clear_queue,
+        );
+        hover_rect = Some(match hover_rect {
+            Some(r) => r.union(resp.rect),
+            None => resp.rect,
+        });
+        hover_layer = Some(resp.layer_id);
+    }
 
-    let cols_now = if ease < 0.35 { 2 } else { 3 };
-    let visible_limit = if ease < 0.05 { count.min(2) } else { count };
+    if clear_queue {
+        state.viewer.queue.clear();
+    } else if let Some(i) = remove_idx {
+        state.viewer.queue.remove(i);
+    } else if let Some(i) = open_idx {
+        let art = state.viewer.queue.remove(i);
+        ctrl.open_artwork(state, art, 0, true, None);
+    }
 
-    let area_resp = egui::Area::new(area_id)
+    let now_hovered = match (hover_layer, hover_rect) {
+        (Some(layer), Some(rect)) => ctx.rect_contains_pointer(layer, rect.expand(6.0)),
+        _ => false,
+    };
+    if now_hovered != prev_hovered {
+        ctx.data_mut(|d| d.insert_temp(area_id, now_hovered));
+        ctx.request_repaint();
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_queue_panel(
+    ctx: &egui::Context,
+    id: egui::Id,
+    state: &UiState,
+    textures: &mut TextureManager,
+    alpha: f32,
+    thumb: f32,
+    gap: f32,
+    cols: usize,
+    visible_limit: usize,
+    box_w: f32,
+    box_h: f32,
+    show_scrollbar: bool,
+    interactive: bool,
+    open_idx: &mut Option<usize>,
+    remove_idx: &mut Option<usize>,
+    clear_queue: &mut bool,
+) -> egui::Response {
+    let area_resp = egui::Area::new(id)
         .order(egui::Order::Foreground)
         .anchor(Align2::RIGHT_BOTTOM, Vec2::new(-16.0, -16.0))
+        .interactable(interactive)
         .show(ctx, |ui| {
+            ui.multiply_opacity(alpha);
             egui::Frame::none()
                 .fill(Color32::from_rgba_unmultiplied(18, 18, 18, 242))
                 .stroke(Stroke::new(1.0, BORDER_LIGHT))
@@ -58,37 +148,41 @@ pub fn render_up_next_queue(
                     offset: Vec2::new(0.0, 6.0),
                     blur: 18.0,
                     spread: 0.0,
-                    color: Color32::from_rgba_unmultiplied(0, 0, 0, 150),
+                    color: Color32::from_rgba_unmultiplied(
+                        0,
+                        0,
+                        0,
+                        (150.0 * alpha).round() as u8,
+                    ),
                 })
                 .show(ui, |ui| {
                     ui.set_width(box_w);
                     ui.set_max_width(box_w);
 
-                    let mut open_idx = None;
-                    let mut remove_idx = None;
-
                     egui::ScrollArea::vertical()
-                        .id_salt("up_next_thumb_scroll")
+                        .id_salt(id.with("scroll"))
                         .max_width(box_w)
                         .max_height(box_h)
-                        .scroll_bar_visibility(
-                            if prev_hovered && count > 6 {
-                                egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded
-                            } else {
-                                egui::scroll_area::ScrollBarVisibility::AlwaysHidden
-                            },
-                        )
+                        .scroll_bar_visibility(if show_scrollbar {
+                            egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded
+                        } else {
+                            egui::scroll_area::ScrollBarVisibility::AlwaysHidden
+                        })
                         .show(ui, |ui| {
                             ui.set_width(box_w);
-                            for row_start in (0..visible_limit).step_by(cols_now) {
+                            for row_start in (0..visible_limit).step_by(cols) {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = gap;
-                                    let row_end = (row_start + cols_now).min(visible_limit);
+                                    let row_end = (row_start + cols).min(visible_limit);
                                     for idx in row_start..row_end {
                                         let art = &state.viewer.queue[idx];
                                         let (rect, resp) = ui.allocate_exact_size(
                                             Vec2::new(thumb, thumb),
-                                            Sense::click(),
+                                            if interactive {
+                                                Sense::click()
+                                            } else {
+                                                Sense::hover()
+                                            },
                                         );
                                         ui.painter().rect(
                                             rect,
@@ -120,65 +214,66 @@ pub fn render_up_next_queue(
                                                         255,
                                                         255,
                                                         255,
-                                                        (fade * 255.0).round() as u8,
+                                                        (fade * alpha * 255.0).round() as u8,
                                                     ),
                                                 );
                                             }
                                         }
 
-                                        let thumb_hovered =
-                                            resp.hovered() || ui.rect_contains_pointer(rect);
-                                        if thumb_hovered {
-                                            let rm_center =
-                                                Pos2::new(rect.max.x - 9.0, rect.min.y + 9.0);
-                                            let rm_rect = Rect::from_center_size(
-                                                rm_center,
-                                                Vec2::splat(16.0),
-                                            );
-                                            let rm_resp = ui.interact(
-                                                rm_rect,
-                                                ui.id().with(("queue_rm", art.id)),
-                                                Sense::click(),
-                                            );
-                                            ui.painter().circle_filled(
-                                                rm_center,
-                                                7.5,
-                                                if rm_resp.hovered() {
-                                                    ROSE_500
-                                                } else {
-                                                    Color32::from_rgba_unmultiplied(10, 10, 10, 220)
-                                                },
-                                            );
-                                            paint_close_x(
-                                                ui.painter(),
-                                                rm_center,
-                                                3.0,
-                                                Color32::WHITE,
-                                            );
-                                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                                            if rm_resp.clicked() {
-                                                remove_idx = Some(idx);
+                                        if interactive {
+                                            let thumb_hovered =
+                                                resp.hovered() || ui.rect_contains_pointer(rect);
+                                            if thumb_hovered {
+                                                let rm_center = Pos2::new(
+                                                    rect.max.x - 9.0,
+                                                    rect.min.y + 9.0,
+                                                );
+                                                let rm_rect = Rect::from_center_size(
+                                                    rm_center,
+                                                    Vec2::splat(16.0),
+                                                );
+                                                let rm_resp = ui.interact(
+                                                    rm_rect,
+                                                    ui.id().with(("queue_rm", art.id)),
+                                                    Sense::click(),
+                                                );
+                                                ui.painter().circle_filled(
+                                                    rm_center,
+                                                    7.5,
+                                                    if rm_resp.hovered() {
+                                                        ROSE_500
+                                                    } else {
+                                                        Color32::from_rgba_unmultiplied(
+                                                            10, 10, 10, 220,
+                                                        )
+                                                    },
+                                                );
+                                                paint_close_x(
+                                                    ui.painter(),
+                                                    rm_center,
+                                                    3.0,
+                                                    Color32::WHITE,
+                                                );
+                                                ctx.set_cursor_icon(
+                                                    egui::CursorIcon::PointingHand,
+                                                );
+                                                if rm_resp.clicked() {
+                                                    *remove_idx = Some(idx);
+                                                } else if resp.clicked() {
+                                                    *open_idx = Some(idx);
+                                                }
                                             } else if resp.clicked() {
-                                                open_idx = Some(idx);
+                                                *open_idx = Some(idx);
                                             }
-                                        } else if resp.clicked() {
-                                            open_idx = Some(idx);
+                                            resp.on_hover_text(&art.title);
                                         }
-                                        resp.on_hover_text(&art.title);
                                     }
                                 });
-                                if row_start + cols_now < visible_limit {
+                                if row_start + cols < visible_limit {
                                     ui.add_space(gap);
                                 }
                             }
                         });
-
-                    if let Some(i) = remove_idx {
-                        state.viewer.queue.remove(i);
-                    } else if let Some(i) = open_idx {
-                        let art = state.viewer.queue.remove(i);
-                        ctrl.open_artwork(state, art, 0, true, None);
-                    }
 
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
@@ -189,31 +284,27 @@ pub fn render_up_next_queue(
                                 .color(TEXT_PRIMARY),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
-                                .add(
-                                    egui::Button::new(
-                                        RichText::new("Clear").size(11.0).color(TEXT_SECONDARY),
+                            if interactive
+                                && ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new("Clear")
+                                                .size(11.0)
+                                                .color(TEXT_SECONDARY),
+                                        )
+                                        .fill(Color32::TRANSPARENT)
+                                        .stroke(Stroke::NONE),
                                     )
-                                    .fill(Color32::TRANSPARENT)
-                                    .stroke(Stroke::NONE),
-                                )
-                                .clicked()
+                                    .clicked()
                             {
-                                state.viewer.queue.clear();
+                                *clear_queue = true;
                             }
                         });
                     });
                 });
         });
 
-    let now_hovered = ctx.rect_contains_pointer(
-        area_resp.response.layer_id,
-        area_resp.response.rect.expand(6.0),
-    );
-    if now_hovered != prev_hovered {
-        ctx.data_mut(|d| d.insert_temp(area_id, now_hovered));
-        ctx.request_repaint();
-    }
+    area_resp.response
 }
 
 fn render_modal_scrim(ctx: &egui::Context, id: &str, open: &mut bool, allow_escape: bool) {

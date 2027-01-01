@@ -25,7 +25,6 @@ pub fn render_tag_builder(
     let ac_visible = state.ac_open && ac_total > 0;
     let recent_visible = !ac_visible
         && state.query_focused
-        && state.query_text.trim().is_empty()
         && !state.recent_searches.is_empty();
 
     let mut ac_pick_idx: Option<usize> = None;
