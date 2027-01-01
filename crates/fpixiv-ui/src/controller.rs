@@ -842,6 +842,20 @@ impl Controller {
         let _ = self.core.presets.set_setting(&account_key, "");
         state.feed_cache.clear();
         state.feed_cache_order.clear();
+        state.raw_artworks.clear();
+        state.filtered_artworks.clear();
+        state.next_offset = None;
+        state.pending_home_feed = None;
+        state.feed_error = None;
+        state.feed_loading = false;
+        state.feed_force_refreshing = false;
+        state.feed_mode = FeedMode::Recommended;
+        state.auth_status.has_refresh_token = false;
+        state.auth_status.has_phpsessid = false;
+        state.auth_status.is_authenticated = false;
+        state.auth_status.user_id = None;
+        state.auth_status.user_name = None;
+        state.auth_open = false;
         let core = Arc::clone(&self.core);
         let tx = self.tx.clone();
         self.runtime.spawn(async move {
@@ -873,7 +887,8 @@ impl Controller {
                 }
                 AppEvent::AuthError(err) => {
                     state.auth_loading = false;
-                    state.auth_error = Some(err);
+                    state.auth_error = Some(err.clone());
+                    state.query_error = Some((err, Instant::now()));
                 }
                 AppEvent::PkceUrlReady(url) => {
                     state.pkce_url_opened = Some(url);
@@ -919,7 +934,7 @@ impl Controller {
                                     state.query_error = Some((msg, Instant::now()));
                                 }
                             } else {
-                                state.feed_error = Some(msg);
+                                state.query_error = Some((msg, Instant::now()));
                             }
                         }
                     }
@@ -981,7 +996,7 @@ impl Controller {
                             state.recompute_filtered();
                         }
                         Err(msg) => {
-                            state.feed_error = Some(msg);
+                            state.query_error = Some((msg, Instant::now()));
                         }
                     }
                 }
@@ -998,7 +1013,7 @@ impl Controller {
                             original_bookmarked,
                             original_count,
                         );
-                        state.feed_error = Some(err);
+                        state.query_error = Some((err, Instant::now()));
                     }
                 }
                 AppEvent::AutocompleteLoaded {
@@ -1066,6 +1081,7 @@ impl Controller {
                                 .collect();
                             let added_count;
                             if !append {
+                                self.warm_top_thumbnails(&clean);
                                 added_count = clean.len();
                                 rel.items = clean;
                             } else {
@@ -1074,6 +1090,7 @@ impl Controller {
                                     .into_iter()
                                     .filter(|a| !seen.contains(&a.id))
                                     .collect();
+                                self.warm_top_thumbnails(&fresh);
                                 added_count = fresh.len();
                                 rel.items.extend(fresh);
                             }

@@ -117,13 +117,20 @@ fn render_modal_shell(
     id: &str,
     title: &str,
     width: f32,
+    approx_height: f32,
     open: &mut bool,
     body: impl FnOnce(&mut egui::Ui),
 ) {
+    let screen = ctx.screen_rect();
+    let pos = Pos2::new(
+        (screen.center().x - width * 0.5).max(12.0),
+        (screen.center().y - approx_height * 0.5).max(24.0),
+    );
     egui::Area::new(egui::Id::new(id))
         .order(egui::Order::Foreground)
-        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .fixed_pos(pos)
         .show(ctx, |ui| {
+            ui.set_max_width(width + 44.0);
             egui::Frame::none()
                 .fill(BG_SURFACE)
                 .stroke(Stroke::new(1.0, BORDER))
@@ -137,6 +144,7 @@ fn render_modal_shell(
                 .inner_margin(22.0)
                 .show(ui, |ui| {
                     ui.set_width(width);
+                    ui.set_max_width(width);
                     // Header
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(title).strong().size(17.0).color(Color32::WHITE));
@@ -221,15 +229,15 @@ pub fn render_auth_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Contro
     let mut open = state.auth_open;
     let is_logged_in =
         state.auth_status.is_authenticated || state.auth_status.has_refresh_token;
-    let modal_id = if is_logged_in {
-        "auth_modal_card_authed"
+    let approx_h = if is_logged_in {
+        150.0
     } else if state.auth_advanced_open {
-        "auth_modal_card_adv"
+        420.0
     } else {
-        "auth_modal_card_login"
+        210.0
     };
     render_modal_scrim(ctx, "auth_modal_scrim", &mut open);
-    render_modal_shell(ctx, modal_id, "Pixiv Account", 400.0, &mut open, |ui| {
+    render_modal_shell(ctx, "auth_modal_card", "Pixiv Account", 400.0, approx_h, &mut open, |ui| {
         ui.label(
             RichText::new(if state.auth_status.is_authenticated {
                 format!(
@@ -327,7 +335,8 @@ pub fn render_auth_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Contro
                             ui.add(
                                 egui::TextEdit::singleline(&mut state.pkce_code_input)
                                     .frame(false)
-                                    .desired_width(f32::INFINITY),
+                                    .clip_text(true)
+                                    .desired_width((input_w - 16.0).max(120.0)),
                             );
                         });
                     if ui
@@ -356,11 +365,13 @@ pub fn render_auth_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Contro
                     .rounding(Rounding::same(7.0))
                     .inner_margin(egui::Margin::symmetric(8.0, 6.0))
                     .show(ui, |ui| {
+                        let w = ui.available_width();
                         ui.add(
                             egui::TextEdit::singleline(&mut state.refresh_token_input)
                                 .password(true)
                                 .frame(false)
-                                .desired_width(f32::INFINITY),
+                                .clip_text(true)
+                                .desired_width(w),
                         );
                     });
                 ui.add_space(6.0);
@@ -371,11 +382,13 @@ pub fn render_auth_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Contro
                     .rounding(Rounding::same(7.0))
                     .inner_margin(egui::Margin::symmetric(8.0, 6.0))
                     .show(ui, |ui| {
+                        let w = ui.available_width();
                         ui.add(
                             egui::TextEdit::singleline(&mut state.phpsessid_input)
                                 .password(true)
                                 .frame(false)
-                                .desired_width(f32::INFINITY),
+                                .clip_text(true)
+                                .desired_width(w),
                         );
                     });
 
@@ -413,13 +426,9 @@ pub fn render_settings_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Co
 
     let mut open = state.settings_open;
     let mut close_requested = false;
-    let settings_id = if state.settings_nerd_open {
-        "settings_modal_card_nerd"
-    } else {
-        "settings_modal_card"
-    };
+    let approx_h = if state.settings_nerd_open { 520.0 } else { 300.0 };
     render_modal_scrim(ctx, "settings_modal_scrim", &mut open);
-    render_modal_shell(ctx, settings_id, "Settings", 410.0, &mut open, |ui| {
+    render_modal_shell(ctx, "settings_modal_card", "Settings", 410.0, approx_h, &mut open, |ui| {
         // Interface Zoom
         ui.horizontal(|ui| {
             ui.label(RichText::new("INTERFACE ZOOM").size(11.0).color(TEXT_SECONDARY));

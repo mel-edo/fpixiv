@@ -143,11 +143,22 @@ impl eframe::App for FpixivApp {
         self.ctrl.process_events(&mut self.state, &mut self.rx);
         self.handle_global_shortcuts(ctx);
 
-        // Boost vertical scroll speed so mouse-wheel scrolling feels responsive on high-refresh displays
-        // without affecting Ctrl+Scroll zoom in the viewer.
+        // Boost vertical scroll speed and support ArrowUp/ArrowDown scrolling in both feed and viewer
+        let allow_arrow_scroll = !self.state.query_focused
+            && !self.state.auth_open
+            && !self.state.settings_open
+            && !self.state.ac_open;
         ctx.input_mut(|i| {
             if !i.modifiers.ctrl && !i.modifiers.command {
                 i.smooth_scroll_delta.y *= 2.8;
+            }
+            if allow_arrow_scroll {
+                if i.key_down(egui::Key::ArrowDown) {
+                    i.smooth_scroll_delta.y -= 32.0;
+                }
+                if i.key_down(egui::Key::ArrowUp) {
+                    i.smooth_scroll_delta.y += 32.0;
+                }
             }
         });
 
@@ -197,17 +208,6 @@ impl eframe::App for FpixivApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(theme::BG_BASE))
             .show(ctx, |ui| {
-                if let Some(ref err) = self.state.feed_error {
-                    egui::Frame::none()
-                        .fill(Color32::from_rgba_unmultiplied(239, 68, 68, 25))
-                        .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(239, 68, 68, 90)))
-                        .rounding(Rounding::same(8.0))
-                        .inner_margin(8.0)
-                        .show(ui, |ui| {
-                            ui.label(RichText::new(err).size(12.0).color(theme::ROSE_500));
-                        });
-                }
-
                 // Pending Home Refresh Banner (only when viewer is closed)
                 if self.state.feed_mode == FeedMode::Recommended
                     && self.state.pending_home_feed.is_some()
@@ -484,16 +484,20 @@ fn render_fpx_brand_loader(
 
     let g_f = painter.layout_no_wrap("f".to_owned(), font.clone(), white);
     let g_lp = painter.layout_no_wrap("(".to_owned(), font.clone(), sky);
-    let g_px = painter.layout_no_wrap("px".to_owned(), font.clone(), sky);
+    let g_p = painter.layout_no_wrap("p".to_owned(), font.clone(), sky);
+    let g_x = painter.layout_no_wrap("x".to_owned(), font.clone(), sky);
     let g_ast = painter.layout_no_wrap("ast".to_owned(), font.clone(), sky);
     let g_rp = painter.layout_no_wrap(")".to_owned(), font.clone(), sky);
     let g_pixiv = painter.layout_no_wrap("pixiv".to_owned(), font.clone(), white);
 
-    let mid_w = g_px.size().x + (g_ast.size().x - g_px.size().x) * ease;
+    let px_w = g_p.size().x + g_x.size().x;
+    let ast_w = g_ast.size().x;
+    let mid_w = px_w + (ast_w - px_w) * ease;
     let pixiv_gap = 7.0 * ease;
     let pixiv_w = g_pixiv.size().x * ease;
     let total_w = g_f.size().x + g_lp.size().x + mid_w + g_rp.size().x + pixiv_gap + pixiv_w;
 
+    // Smoothly interpolate each glyph's X from centered `f(px)` to final `f(ast) pixiv`
     let mut x = center.x - total_w * 0.5;
     let text_y = center.y - 26.0;
 
@@ -502,21 +506,29 @@ fn render_fpx_brand_loader(
     painter.galley(egui::Pos2::new(x, text_y), g_lp.clone(), sky);
     x += g_lp.size().x;
 
-    // Crossfade px -> ast inside the expanding slot
-    let px_a = ((1.0 - ease * 1.4).clamp(0.0, 1.0) * alpha * 255.0) as u8;
-    let ast_a = ((ease * 1.2 - 0.1).clamp(0.0, 1.0) * alpha * 255.0) as u8;
-    if px_a > 0 {
-        let col = Color32::from_rgba_unmultiplied(56, 189, 248, px_a);
+    // `p` and `x` smoothly slide slightly outward and fade out as `ast` fades in centered
+    let px_alpha = ((1.0 - ease * 1.45).clamp(0.0, 1.0) * alpha * 255.0) as u8;
+    if px_alpha > 0 {
+        let col = Color32::from_rgba_unmultiplied(56, 189, 248, px_alpha);
+        let p_x = x + (mid_w * 0.5 - px_w * 0.5) * ease * 0.4;
         painter.galley(
-            egui::Pos2::new(x, text_y),
-            painter.layout_no_wrap("px".to_owned(), font.clone(), col),
+            egui::Pos2::new(p_x, text_y),
+            painter.layout_no_wrap("p".to_owned(), font.clone(), col),
+            col,
+        );
+        painter.galley(
+            egui::Pos2::new(p_x + g_p.size().x + ease * 4.0, text_y),
+            painter.layout_no_wrap("x".to_owned(), font.clone(), col),
             col,
         );
     }
-    if ast_a > 0 {
-        let col = Color32::from_rgba_unmultiplied(56, 189, 248, ast_a);
+
+    let ast_alpha = ((ease * 1.25 - 0.15).clamp(0.0, 1.0) * alpha * 255.0) as u8;
+    if ast_alpha > 0 {
+        let col = Color32::from_rgba_unmultiplied(56, 189, 248, ast_alpha);
+        let ast_x = x + (mid_w - ast_w) * 0.5;
         painter.galley(
-            egui::Pos2::new(x, text_y),
+            egui::Pos2::new(ast_x, text_y),
             painter.layout_no_wrap("ast".to_owned(), font.clone(), col),
             col,
         );
@@ -529,8 +541,9 @@ fn render_fpx_brand_loader(
     let pixiv_a = (ease * alpha * 255.0) as u8;
     if pixiv_a > 0 {
         let col = Color32::from_rgba_unmultiplied(255, 255, 255, pixiv_a);
+        let slide_in = (1.0 - ease) * 6.0;
         painter.galley(
-            egui::Pos2::new(x, text_y),
+            egui::Pos2::new(x - slide_in, text_y),
             painter.layout_no_wrap("pixiv".to_owned(), font, col),
             col,
         );

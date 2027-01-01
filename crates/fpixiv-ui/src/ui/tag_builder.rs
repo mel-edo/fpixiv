@@ -116,7 +116,7 @@ pub fn render_tag_builder(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
 
-        let input_w = (ui.available_width() - 250.0).max(200.0);
+        let input_w = (ui.available_width() - 152.0).max(200.0);
         let edit_id = egui::Id::new("main_search_input");
 
         let frame_resp = egui::Frame::none()

@@ -133,11 +133,11 @@ pub fn render_viewer(
             ui.set_max_size(screen.size());
             ui.multiply_opacity(overlay_alpha);
 
-            // Backdrop
+            // Backdrop (rich dark scrim so background grid is heavily muted)
             ui.painter().rect_filled(
                 screen,
                 Rounding::ZERO,
-                Color32::from_rgba_unmultiplied(0, 0, 0, 224),
+                Color32::from_rgba_unmultiplied(0, 0, 0, 244),
             );
 
             // Top Toolbar (render right-side buttons first so long titles never clip them)
@@ -366,11 +366,11 @@ pub fn render_viewer(
                                 state.viewer.related.as_ref().is_some_and(|r| r.exhausted);
 
                             let mut close_from_gutter = false;
+                            let mut rel_grid_rect = Rect::NOTHING;
                             if !rel_items.is_empty() {
                                 ui.horizontal_top(|ui| {
-                                    let (_, left_gutter) =
-                                        ui.allocate_exact_size(Vec2::new(rel_pad, 260.0), Sense::click());
-                                    ui.allocate_ui(Vec2::new(rel_w, 0.0), |ui| {
+                                    ui.add_space(rel_pad);
+                                    let grid_resp = ui.allocate_ui(Vec2::new(rel_w, 0.0), |ui| {
                                         ui.set_width(rel_w);
                                         if let Some(act) = render_masonry_grid_inline(
                                             ui,
@@ -400,20 +400,13 @@ pub fn render_viewer(
                                             }
                                         }
                                     });
-                                    let (_, right_gutter) =
-                                        ui.allocate_exact_size(Vec2::new(rel_pad, 260.0), Sense::click());
-                                    if state.viewer.scale <= 1.0
-                                        && (left_gutter.clicked() || right_gutter.clicked())
-                                    {
-                                        close_from_gutter = true;
-                                    }
+                                    rel_grid_rect = grid_resp.response.rect;
                                 });
                             } else if rel_loading {
                                 // Static skeleton placeholders while related artworks load
                                 ui.add_space(8.0);
                                 ui.horizontal_top(|ui| {
-                                    let (_, left_gutter) =
-                                        ui.allocate_exact_size(Vec2::new(rel_pad, 240.0), Sense::click());
+                                    ui.add_space(rel_pad);
                                     let cols = ((rel_w / 220.0).floor() as usize).clamp(2, 5);
                                     let gap = 12.0;
                                     let card_w = (rel_w - gap * (cols as f32 - 1.0)) / cols as f32;
@@ -421,6 +414,7 @@ pub fn render_viewer(
                                         Vec2::new(rel_w, (card_w * 1.25).round() + 16.0),
                                         Sense::hover(),
                                     );
+                                    rel_grid_rect = skel_rect;
                                     for c in 0..cols {
                                         let r = Rect::from_min_size(
                                             Pos2::new(
@@ -436,14 +430,20 @@ pub fn render_viewer(
                                             Stroke::new(1.0, BORDER),
                                         );
                                     }
-                                    let (_, right_gutter) =
-                                        ui.allocate_exact_size(Vec2::new(rel_pad, 240.0), Sense::click());
-                                    if state.viewer.scale <= 1.0
-                                        && (left_gutter.clicked() || right_gutter.clicked())
+                                });
+                            }
+                            if state.viewer.scale <= 1.0
+                                && rel_grid_rect != Rect::NOTHING
+                                && ctx.input(|i| i.pointer.primary_clicked())
+                            {
+                                if let Some(pos) = ctx.pointer_interact_pos() {
+                                    if stage_outer_rect.contains(pos)
+                                        && pos.y >= rel_grid_rect.min.y
+                                        && !rel_grid_rect.contains(pos)
                                     {
                                         close_from_gutter = true;
                                     }
-                                });
+                                }
                             }
                             if close_from_gutter {
                                 ctrl.close_viewer(state);
