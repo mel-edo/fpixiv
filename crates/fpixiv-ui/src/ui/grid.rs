@@ -1,13 +1,14 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use egui::{Align2, Color32, FontId, Pos2, Rect, Rounding, Sense, Stroke, Vec2};
+use egui::{Color32, FontId, Pos2, Rect, Rounding, Sense, Stroke, Vec2};
 use fpixiv_core::models::{Artwork, CacheKey, SizeTier};
 
 use crate::controller::Controller;
 use crate::state::UiState;
 use crate::textures::TextureManager;
-use crate::theme::{AMBER_500, BG_SURFACE, BORDER, ROSE_500, ROSE_600, TEXT_PRIMARY, TEXT_SECONDARY};
+use crate::theme::{AMBER_500, BG_SURFACE, BORDER, ROSE_500, ROSE_600};
+use crate::ui::icons::{paint_heart, paint_vertical_gradient};
 
 const GAP: f32 = 12.0;
 const PADDING: f32 = 16.0;
@@ -20,6 +21,9 @@ pub struct GridRuntime {
     pub scrolling_until: Option<Instant>,
     pub last_load_more: Option<Instant>,
     pub heart_pops: HashMap<u64, Instant>,
+    pub hover_alphas: HashMap<u64, f32>,
+    pub tag_alphas: HashMap<u64, f32>,
+    pub last_frame_at: Option<Instant>,
 }
 
 impl Default for GridRuntime {
@@ -32,6 +36,9 @@ impl Default for GridRuntime {
             scrolling_until: None,
             last_load_more: None,
             heart_pops: HashMap::new(),
+            hover_alphas: HashMap::new(),
+            tag_alphas: HashMap::new(),
+            last_frame_at: None,
         }
     }
 }
@@ -190,6 +197,12 @@ fn draw_masonry_viewport(
     let origin = full_rect.min;
 
     let now = Instant::now();
+    let dt = runtime
+        .last_frame_at
+        .map(|t| t.elapsed().as_secs_f32().clamp(0.001, 0.05))
+        .unwrap_or(0.016);
+    runtime.last_frame_at = Some(now);
+
     if (viewport.min.y - runtime.last_scroll_offset).abs() > 1.0 {
         runtime.last_scroll_offset = viewport.min.y;
         runtime.scrolling_until = Some(now + std::time::Duration::from_millis(150));
@@ -288,73 +301,96 @@ fn draw_masonry_viewport(
             }
         }
 
-        if is_hovered {
+        // Smooth 150ms hover overlay fade + 200ms tag slide-up
+        let target_hover = if is_hovered { 1.0f32 } else { 0.0f32 };
+        let h_alpha = runtime.hover_alphas.entry(art.id).or_insert(0.0);
+        if (*h_alpha - target_hover).abs() > 0.005 {
+            let step = dt / 0.15;
+            if *h_alpha < target_hover {
+                *h_alpha = (*h_alpha + step).min(1.0);
+            } else {
+                *h_alpha = (*h_alpha - step).max(0.0);
+            }
+            ctx.request_repaint();
+        } else {
+            *h_alpha = target_hover;
+        }
+        let hover_alpha = *h_alpha;
+
+        let target_tag = if show_tags { 1.0f32 } else { 0.0f32 };
+        let t_alpha = runtime.tag_alphas.entry(art.id).or_insert(0.0);
+        if (*t_alpha - target_tag).abs() > 0.005 {
+            let step = dt / 0.20;
+            if *t_alpha < target_tag {
+                *t_alpha = (*t_alpha + step).min(1.0);
+            } else {
+                *t_alpha = (*t_alpha - step).max(0.0);
+            }
+            ctx.request_repaint();
+        } else {
+            *t_alpha = target_tag;
+        }
+        let tag_alpha = *t_alpha;
+
+        if hover_alpha > 0.01 {
+            let grad_h = (card_rect.height() * 0.52).max(90.0).min(card_rect.height());
             let overlay_rect = Rect::from_min_max(
-                Pos2::new(card_rect.min.x, (card_rect.max.y - 84.0).max(card_rect.min.y)),
+                Pos2::new(card_rect.min.x, card_rect.max.y - grad_h),
                 card_rect.max,
             );
-            painter.rect_filled(
+            paint_vertical_gradient(
+                painter,
                 overlay_rect,
-                Rounding {
-                    nw: 0.0,
-                    ne: 0.0,
-                    sw: 8.0,
-                    se: 8.0,
-                },
-                Color32::from_rgba_unmultiplied(0, 0, 0, 210),
+                Color32::TRANSPARENT,
+                Color32::from_rgba_unmultiplied(0, 0, 0, (235.0 * hover_alpha) as u8),
             );
 
-            if show_tags && !art.tags.is_empty() && card_rect.height() >= 110.0 {
+            if tag_alpha > 0.02 && !art.tags.is_empty() && card_rect.height() >= 110.0 {
                 let mut tx = card_rect.min.x + 8.0;
-                let ty = card_rect.max.y - 54.0;
+                let slide_y = (1.0 - tag_alpha) * 6.0;
+                let ty = card_rect.max.y - 54.0 + slide_y;
+                let ta = (tag_alpha * hover_alpha * 255.0).round() as u8;
+                let tag_fg = Color32::from_rgba_unmultiplied(245, 245, 245, ta);
+                let tag_bg = Color32::from_rgba_unmultiplied(0, 0, 0, (165.0 * tag_alpha * hover_alpha) as u8);
                 for tag in art.tags.iter().take(3) {
                     let label = format!("#{}", tag.translated_name.as_deref().unwrap_or(&tag.name));
-                    let galley = painter.layout_no_wrap(
-                        label,
-                        FontId::proportional(10.0),
-                        TEXT_PRIMARY,
-                    );
+                    let galley = painter.layout_no_wrap(label, FontId::proportional(10.0), tag_fg);
                     let chip_w = galley.size().x + 8.0;
                     if tx + chip_w > card_rect.max.x - 8.0 {
                         break;
                     }
                     let chip_rect =
                         Rect::from_min_size(Pos2::new(tx, ty), Vec2::new(chip_w, 16.0));
-                    painter.rect_filled(
-                        chip_rect,
-                        Rounding::same(4.0),
-                        Color32::from_rgba_unmultiplied(0, 0, 0, 150),
-                    );
-                    painter.galley(
-                        Pos2::new(tx + 4.0, ty + 2.0),
-                        galley,
-                        TEXT_PRIMARY,
-                    );
+                    painter.rect_filled(chip_rect, Rounding::same(4.0), tag_bg);
+                    painter.galley(Pos2::new(tx + 4.0, ty + 2.0), galley, tag_fg);
                     tx += chip_w + 4.0;
                 }
             }
 
+            let ha = (hover_alpha * 255.0).round() as u8;
             let text_max_w = (card_rect.width() - 44.0).max(40.0);
+            let title_col = Color32::from_rgba_unmultiplied(255, 255, 255, ha);
+            let artist_col = Color32::from_rgba_unmultiplied(163, 163, 163, ha);
             let title_galley = painter.layout(
                 art.title.clone(),
                 FontId::proportional(12.0),
-                Color32::WHITE,
+                title_col,
                 text_max_w,
             );
             painter.galley(
                 Pos2::new(card_rect.min.x + 8.0, card_rect.max.y - 34.0),
                 title_galley,
-                Color32::WHITE,
+                title_col,
             );
             let artist_galley = painter.layout_no_wrap(
                 art.user_name.clone(),
                 FontId::proportional(10.5),
-                TEXT_SECONDARY,
+                artist_col,
             );
             painter.galley(
                 Pos2::new(card_rect.min.x + 8.0, card_rect.max.y - 18.0),
                 artist_galley,
-                TEXT_SECONDARY,
+                artist_col,
             );
 
             let heart_center = Pos2::new(card_rect.max.x - 20.0, card_rect.max.y - 20.0);
@@ -377,24 +413,24 @@ fn draw_masonry_viewport(
                 .unwrap_or(1.0);
 
             let bg = if art.is_bookmarked {
-                ROSE_500
+                Color32::from_rgba_unmultiplied(ROSE_500.r(), ROSE_500.g(), ROSE_500.b(), ha)
             } else if heart_resp.hovered() {
-                Color32::from_rgba_unmultiplied(244, 63, 94, 200)
+                Color32::from_rgba_unmultiplied(244, 63, 94, (210.0 * hover_alpha) as u8)
             } else {
-                Color32::from_rgba_unmultiplied(0, 0, 0, 180)
+                Color32::from_rgba_unmultiplied(0, 0, 0, (185.0 * hover_alpha) as u8)
             };
             painter.circle(
                 heart_center,
                 13.5 * pop_scale,
                 bg,
-                Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 45)),
+                Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, (45.0 * hover_alpha) as u8)),
             );
-            painter.text(
+            paint_heart(
+                painter,
                 heart_center,
-                Align2::CENTER_CENTER,
-                if art.is_bookmarked { "♥" } else { "♡" },
-                FontId::proportional(13.0 * pop_scale),
-                Color32::WHITE,
+                6.0 * pop_scale,
+                art.is_bookmarked,
+                Color32::from_rgba_unmultiplied(255, 255, 255, ha),
             );
 
             if heart_resp.clicked() {

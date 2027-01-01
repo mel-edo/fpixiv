@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use egui::{Align2, Color32, RichText, Rounding, Stroke, Vec2};
+use egui::{Align2, Color32, Pos2, Rect, RichText, Rounding, Sense, Stroke, Vec2};
 use fpixiv_core::models::SizeTier;
 
 use crate::controller::Controller;
@@ -10,6 +10,7 @@ use crate::theme::{
     BG_BASE, BG_ELEVATED, BG_SURFACE, BORDER, BORDER_LIGHT, EMERALD_400, ROSE_500, SKY_400,
     SKY_500, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
+use crate::ui::icons::paint_close_x;
 
 pub fn render_up_next_queue(
     ctx: &egui::Context,
@@ -26,7 +27,7 @@ pub fn render_up_next_queue(
         .anchor(Align2::RIGHT_BOTTOM, Vec2::new(-16.0, -16.0))
         .show(ctx, |ui| {
             egui::Frame::none()
-                .fill(Color32::from_rgba_unmultiplied(18, 18, 18, 240))
+                .fill(Color32::from_rgba_unmultiplied(18, 18, 18, 242))
                 .stroke(Stroke::new(1.0, BORDER_LIGHT))
                 .rounding(Rounding::same(12.0))
                 .inner_margin(10.0)
@@ -38,16 +39,25 @@ pub fn render_up_next_queue(
                                 .size(12.0)
                                 .color(TEXT_PRIMARY),
                         );
-                        if ui.small_button("Clear").clicked() {
-                            state.viewer.queue.clear();
-                        }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .add(
+                                    egui::Button::new(RichText::new("Clear").size(11.0).color(TEXT_SECONDARY))
+                                        .fill(Color32::TRANSPARENT)
+                                        .stroke(Stroke::NONE),
+                                )
+                                .clicked()
+                            {
+                                state.viewer.queue.clear();
+                            }
+                        });
                     });
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         let mut open_idx = None;
                         for (idx, art) in state.viewer.queue.iter().take(4).enumerate() {
                             let (rect, resp) =
-                                ui.allocate_exact_size(Vec2::new(48.0, 48.0), egui::Sense::click());
+                                ui.allocate_exact_size(Vec2::new(48.0, 48.0), Sense::click());
                             ui.painter().rect(
                                 rect,
                                 Rounding::same(6.0),
@@ -66,7 +76,7 @@ pub fn render_up_next_queue(
                                     ui.painter().image(
                                         tex_id,
                                         rect.shrink(1.0),
-                                        egui::Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)),
+                                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
                                         Color32::WHITE,
                                     );
                                 }
@@ -90,16 +100,117 @@ fn render_modal_scrim(ctx: &egui::Context, id: &str, open: &mut bool) {
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
-            let resp = ui.allocate_exact_size(screen.size(), egui::Sense::click()).1;
+            let resp = ui.allocate_exact_size(screen.size(), Sense::click()).1;
             ui.painter().rect_filled(
                 screen,
                 Rounding::ZERO,
-                Color32::from_rgba_unmultiplied(0, 0, 0, 195),
+                Color32::from_rgba_unmultiplied(0, 0, 0, 200),
             );
             if resp.clicked() || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 *open = false;
             }
         });
+}
+
+fn render_modal_shell(
+    ctx: &egui::Context,
+    id: &str,
+    title: &str,
+    width: f32,
+    open: &mut bool,
+    body: impl FnOnce(&mut egui::Ui),
+) {
+    egui::Area::new(egui::Id::new(id))
+        .order(egui::Order::Foreground)
+        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .show(ctx, |ui| {
+            egui::Frame::none()
+                .fill(BG_SURFACE)
+                .stroke(Stroke::new(1.0, BORDER))
+                .rounding(Rounding::same(14.0))
+                .shadow(egui::Shadow {
+                    offset: Vec2::new(0.0, 16.0),
+                    blur: 36.0,
+                    spread: 0.0,
+                    color: Color32::from_rgba_unmultiplied(0, 0, 0, 180),
+                })
+                .inner_margin(22.0)
+                .show(ui, |ui| {
+                    ui.set_width(width);
+                    // Header
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(title).strong().size(17.0).color(Color32::WHITE));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let (close_rect, close_resp) =
+                                ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
+                            if close_resp.hovered() {
+                                ui.painter().rect_filled(
+                                    close_rect,
+                                    Rounding::same(6.0),
+                                    Color32::from_rgba_unmultiplied(239, 68, 68, 40),
+                                );
+                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            let col = if close_resp.hovered() {
+                                ROSE_500
+                            } else {
+                                TEXT_SECONDARY
+                            };
+                            paint_close_x(ui.painter(), close_rect.center(), 4.5, col);
+                            if close_resp.clicked() {
+                                *open = false;
+                            }
+                        });
+                    });
+                    ui.add_space(14.0);
+                    body(ui);
+                });
+        });
+}
+
+/// Sleek modern range slider (no ugly DragValue box).
+fn custom_slider(ui: &mut egui::Ui, value: &mut f32, min: f32, max: f32, step: f32) -> bool {
+    let w = ui.available_width().max(120.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 20.0), Sense::click_and_drag());
+    let mut changed = false;
+
+    if (resp.dragged() || resp.clicked()) && resp.interact_pointer_pos().is_some() {
+        let px = resp.interact_pointer_pos().unwrap().x;
+        let t = ((px - rect.min.x) / rect.width().max(1.0)).clamp(0.0, 1.0);
+        let raw = min + t * (max - min);
+        let snapped = ((raw - min) / step).round() * step + min;
+        let clamped = snapped.clamp(min, max);
+        if (clamped - *value).abs() > 0.001 {
+            *value = clamped;
+            changed = true;
+        }
+    }
+
+    let t = ((*value - min) / (max - min).max(0.001)).clamp(0.0, 1.0);
+    let track_h = 5.0;
+    let track_rect = Rect::from_center_size(rect.center(), Vec2::new(rect.width(), track_h));
+    ui.painter()
+        .rect_filled(track_rect, Rounding::same(2.5), BG_ELEVATED);
+
+    let fill_rect = Rect::from_min_size(
+        track_rect.min,
+        Vec2::new(track_rect.width() * t, track_h),
+    );
+    ui.painter()
+        .rect_filled(fill_rect, Rounding::same(2.5), SKY_500);
+
+    let knob_x = track_rect.min.x + track_rect.width() * t;
+    let knob_r = if resp.hovered() || resp.dragged() { 7.5 } else { 6.5 };
+    ui.painter().circle(
+        Pos2::new(knob_x, rect.center().y),
+        knob_r,
+        SKY_400,
+        Stroke::new(2.0, Color32::WHITE),
+    );
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    changed
 }
 
 pub fn render_auth_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Controller) {
@@ -109,107 +220,166 @@ pub fn render_auth_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Contro
 
     let mut open = state.auth_open;
     render_modal_scrim(ctx, "auth_modal_scrim", &mut open);
-    egui::Window::new("Pixiv Authentication")
-        .open(&mut open)
-        .order(egui::Order::Foreground)
-        .collapsible(false)
-        .resizable(false)
-        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-        .fixed_size(Vec2::new(440.0, 0.0))
-        .show(ctx, |ui| {
-            ui.label(
-                RichText::new(if state.auth_status.is_authenticated {
-                    format!(
-                        "Connected as {} (ID {})",
-                        state.auth_status.user_name.as_deref().unwrap_or("Pixiv"),
-                        state.auth_status.user_id.unwrap_or(0)
-                    )
-                } else if state.auth_status.has_refresh_token {
-                    "OAuth refresh token saved in keyring.".to_owned()
-                } else {
-                    "Not signed in.".to_owned()
-                })
-                .size(12.0)
-                .color(if state.auth_status.is_authenticated {
-                    EMERALD_400
-                } else {
-                    TEXT_SECONDARY
-                }),
-            );
+    render_modal_shell(ctx, "auth_modal_card", "Pixiv Authentication", 420.0, &mut open, |ui| {
+        ui.label(
+            RichText::new(if state.auth_status.is_authenticated {
+                format!(
+                    "Connected as {} (ID {})",
+                    state.auth_status.user_name.as_deref().unwrap_or("Pixiv"),
+                    state.auth_status.user_id.unwrap_or(0)
+                )
+            } else if state.auth_status.has_refresh_token {
+                "OAuth refresh token saved in keyring.".to_owned()
+            } else {
+                "Not signed in.".to_owned()
+            })
+            .size(12.5)
+            .color(if state.auth_status.is_authenticated {
+                EMERALD_400
+            } else {
+                TEXT_SECONDARY
+            }),
+        );
 
-            if let Some(ref err) = state.auth_error {
-                ui.add_space(6.0);
-                ui.label(RichText::new(err).size(11.5).color(ROSE_500));
-            }
+        if let Some(ref err) = state.auth_error {
+            ui.add_space(8.0);
+            egui::Frame::none()
+                .fill(Color32::from_rgba_unmultiplied(244, 63, 94, 25))
+                .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(244, 63, 94, 90)))
+                .rounding(Rounding::same(8.0))
+                .inner_margin(8.0)
+                .show(ui, |ui| {
+                    ui.label(RichText::new(err).size(11.5).color(ROSE_500));
+                });
+        }
 
-            ui.add_space(10.0);
-            ui.label(RichText::new("Browser PKCE Login").strong().size(12.5));
+        ui.add_space(14.0);
+        ui.label(RichText::new("BROWSER PKCE LOGIN").size(11.0).color(TEXT_SECONDARY));
+        ui.add_space(6.0);
+        if ui
+            .add(
+                egui::Button::new(RichText::new("Open Pixiv Login in Browser").size(12.5).color(Color32::WHITE))
+                    .fill(SKY_500)
+                    .stroke(Stroke::NONE)
+                    .rounding(Rounding::same(8.0))
+                    .min_size(Vec2::new(ui.available_width(), 32.0)),
+            )
+            .clicked()
+        {
+            ctrl.start_pkce_login();
+        }
+
+        ui.add_space(8.0);
+        ui.label(
+            RichText::new("Paste redirect URL (pixiv://account/login?code=...) or raw code:")
+                .size(11.0)
+                .color(TEXT_MUTED),
+        );
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let input_w = ui.available_width() - 88.0;
+            egui::Frame::none()
+                .fill(BG_BASE)
+                .stroke(Stroke::new(1.0, BORDER_LIGHT))
+                .rounding(Rounding::same(7.0))
+                .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+                .show(ui, |ui| {
+                    ui.set_width((input_w - 16.0).max(120.0));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut state.pkce_code_input)
+                            .frame(false)
+                            .desired_width(f32::INFINITY),
+                    );
+                });
             if ui
-                .add(
-                    egui::Button::new(RichText::new("Open Pixiv Login in Browser").color(Color32::WHITE))
+                .add_enabled(
+                    !state.auth_loading,
+                    egui::Button::new(RichText::new("Complete").size(12.0).color(Color32::WHITE))
                         .fill(SKY_500)
-                        .rounding(Rounding::same(6.0)),
+                        .stroke(Stroke::NONE)
+                        .rounding(Rounding::same(7.0))
+                        .min_size(Vec2::new(80.0, 28.0)),
+                )
+                .clicked()
+                && !state.pkce_code_input.trim().is_empty()
+            {
+                let code = state.pkce_code_input.clone();
+                state.pkce_code_input.clear();
+                ctrl.complete_pkce_login(state, code);
+            }
+        });
+
+        ui.add_space(14.0);
+        ui.separator();
+        ui.add_space(10.0);
+        ui.label(RichText::new("MANUAL TOKEN ENTRY").size(11.0).color(TEXT_SECONDARY));
+        ui.add_space(6.0);
+        ui.label(RichText::new("Refresh Token").size(11.0).color(TEXT_MUTED));
+        egui::Frame::none()
+            .fill(BG_BASE)
+            .stroke(Stroke::new(1.0, BORDER_LIGHT))
+            .rounding(Rounding::same(7.0))
+            .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+            .show(ui, |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut state.refresh_token_input)
+                        .password(true)
+                        .frame(false)
+                        .desired_width(f32::INFINITY),
+                );
+            });
+        ui.add_space(6.0);
+        ui.label(RichText::new("PHPSESSID (optional)").size(11.0).color(TEXT_MUTED));
+        egui::Frame::none()
+            .fill(BG_BASE)
+            .stroke(Stroke::new(1.0, BORDER_LIGHT))
+            .rounding(Rounding::same(7.0))
+            .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+            .show(ui, |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut state.phpsessid_input)
+                        .password(true)
+                        .frame(false)
+                        .desired_width(f32::INFINITY),
+                );
+            });
+
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(
+                    !state.auth_loading,
+                    egui::Button::new(RichText::new("Save Credentials").size(12.0).color(Color32::WHITE))
+                        .fill(SKY_500)
+                        .stroke(Stroke::NONE)
+                        .rounding(Rounding::same(7.0))
+                        .min_size(Vec2::new(120.0, 30.0)),
                 )
                 .clicked()
             {
-                ctrl.start_pkce_login();
+                let rt = (!state.refresh_token_input.trim().is_empty())
+                    .then(|| state.refresh_token_input.clone());
+                let php = (!state.phpsessid_input.trim().is_empty())
+                    .then(|| state.phpsessid_input.clone());
+                state.refresh_token_input.clear();
+                state.phpsessid_input.clear();
+                ctrl.save_credentials(state, rt, php);
             }
-
-            ui.add_space(6.0);
-            ui.label(
-                RichText::new("Paste redirect URL (pixiv://account/login?code=...) or raw code:")
-                    .size(11.0)
-                    .color(TEXT_SECONDARY),
-            );
-            ui.horizontal(|ui| {
-                ui.add_sized(
-                    [310.0, 26.0],
-                    egui::TextEdit::singleline(&mut state.pkce_code_input),
-                );
-                if ui
-                    .add_enabled(!state.auth_loading, egui::Button::new("Complete"))
-                    .clicked()
-                    && !state.pkce_code_input.trim().is_empty()
-                {
-                    let code = state.pkce_code_input.clone();
-                    state.pkce_code_input.clear();
-                    ctrl.complete_pkce_login(state, code);
-                }
-            });
-
-            ui.add_space(10.0);
-            ui.separator();
-            ui.add_space(6.0);
-            ui.label(RichText::new("Manual Token Entry").strong().size(12.5));
-            ui.horizontal(|ui| {
-                ui.label("Refresh Token:");
-                ui.add(egui::TextEdit::singleline(&mut state.refresh_token_input).password(true));
-            });
-            ui.horizontal(|ui| {
-                ui.label("PHPSESSID (opt):");
-                ui.add(egui::TextEdit::singleline(&mut state.phpsessid_input).password(true));
-            });
-            ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(!state.auth_loading, egui::Button::new("Save Credentials"))
-                    .clicked()
-                {
-                    let rt = (!state.refresh_token_input.trim().is_empty())
-                        .then(|| state.refresh_token_input.clone());
-                    let php = (!state.phpsessid_input.trim().is_empty())
-                        .then(|| state.phpsessid_input.clone());
-                    state.refresh_token_input.clear();
-                    state.phpsessid_input.clear();
-                    ctrl.save_credentials(state, rt, php);
-                }
-                if ui
-                    .add_enabled(!state.auth_loading, egui::Button::new("Clear Credentials"))
-                    .clicked()
-                {
-                    ctrl.clear_credentials(state);
-                }
-            });
+            if ui
+                .add_enabled(
+                    !state.auth_loading,
+                    egui::Button::new(RichText::new("Clear Credentials").size(12.0).color(TEXT_SECONDARY))
+                        .fill(BG_BASE)
+                        .stroke(Stroke::new(1.0, BORDER_LIGHT))
+                        .rounding(Rounding::same(7.0))
+                        .min_size(Vec2::new(120.0, 30.0)),
+                )
+                .clicked()
+            {
+                ctrl.clear_credentials(state);
+            }
         });
+    });
 
     state.auth_open = open;
 }
@@ -220,88 +390,139 @@ pub fn render_settings_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Co
     }
 
     let mut open = state.settings_open;
+    let mut close_requested = false;
     render_modal_scrim(ctx, "settings_modal_scrim", &mut open);
-    egui::Window::new("Settings")
-        .open(&mut open)
-        .order(egui::Order::Foreground)
-        .collapsible(false)
-        .resizable(false)
-        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-        .fixed_size(Vec2::new(430.0, 0.0))
-        .show(ctx, |ui| {
-            // Interface Zoom
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("INTERFACE ZOOM").size(11.0).color(TEXT_SECONDARY));
-                ui.label(RichText::new(format!("{}%", state.ui_zoom as i32)).monospace().color(SKY_400));
-                if (state.ui_zoom - 100.0).abs() > 0.5 && ui.small_button("Reset").clicked() {
+    render_modal_shell(ctx, "settings_modal_card", "Settings", 410.0, &mut open, |ui| {
+        // Interface Zoom
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("INTERFACE ZOOM").size(11.0).color(TEXT_SECONDARY));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if (state.ui_zoom - 100.0).abs() > 0.5
+                    && ui
+                        .add(
+                            egui::Button::new(RichText::new("Reset").size(11.0).color(TEXT_SECONDARY))
+                                .fill(Color32::TRANSPARENT)
+                                .stroke(Stroke::NONE),
+                        )
+                        .clicked()
+                {
                     state.ui_zoom = 100.0;
                     ctrl.save_ui_zoom(100.0);
                 }
-            });
-            if ui
-                .add(egui::Slider::new(&mut state.ui_zoom, 75.0..=150.0).step_by(5.0))
-                .changed()
-            {
-                ctrl.save_ui_zoom(state.ui_zoom);
-            }
-
-            ui.add_space(10.0);
-            ui.label(RichText::new("BLACKLISTED TAGS").size(11.0).color(TEXT_SECONDARY));
-            ui.horizontal(|ui| {
-                let resp = ui.add_sized(
-                    [310.0, 26.0],
-                    egui::TextEdit::singleline(&mut state.bl_input)
-                        .hint_text("e.g. gore, ai_generated, R-18G"),
+                ui.label(
+                    RichText::new(format!("{}%", state.ui_zoom as i32))
+                        .monospace()
+                        .size(12.0)
+                        .color(SKY_400),
                 );
-                if resp.changed() {
-                    let word = state.bl_input.clone();
-                    ctrl.trigger_autocomplete(state, &word, true);
-                }
-                if (ui.button("Add").clicked()
-                    || (resp.has_focus() && ctx.input(|i| i.key_pressed(egui::Key::Enter))))
-                    && !state.bl_input.trim().is_empty()
-                {
-                    let tag = state.bl_input.trim().to_lowercase();
-                    if !state.blacklisted_tags.contains(&tag) {
-                        state.blacklisted_tags.push(tag);
-                        ctrl.save_blacklist(state);
-                        state.recompute_filtered();
-                    }
-                    state.bl_input.clear();
-                    state.bl_open = false;
-                }
             });
+        });
+        ui.add_space(4.0);
+        if custom_slider(ui, &mut state.ui_zoom, 75.0, 150.0, 5.0) {
+            ctrl.save_ui_zoom(state.ui_zoom);
+        }
+        ui.label(
+            RichText::new("Shortcut: Ctrl + = / Ctrl + - / Ctrl + 0")
+                .size(10.5)
+                .color(TEXT_MUTED),
+        );
 
-            if state.bl_open && (!state.bl_suggestions.is_empty() || !state.bl_related.is_empty()) {
-                egui::Frame::none()
-                    .fill(BG_BASE)
-                    .stroke(Stroke::new(1.0, BORDER))
-                    .rounding(Rounding::same(6.0))
-                    .inner_margin(6.0)
-                    .show(ui, |ui| {
-                        for tag in state.bl_suggestions.clone() {
-                            if ui.selectable_label(false, format!("#{}", tag.name)).clicked() {
-                                let t = tag.name.to_lowercase();
-                                if !state.blacklisted_tags.contains(&t) {
-                                    state.blacklisted_tags.push(t);
-                                    ctrl.save_blacklist(state);
-                                    state.recompute_filtered();
-                                }
-                                state.bl_input.clear();
-                                state.bl_open = false;
-                            }
-                        }
-                    });
+        ui.add_space(16.0);
+        // Blacklisted Tags
+        ui.label(RichText::new("BLACKLISTED TAGS").size(11.0).color(TEXT_SECONDARY));
+        ui.label(
+            RichText::new("Artworks with these tags (English or Japanese) are always hidden.")
+                .size(11.0)
+                .color(TEXT_MUTED),
+        );
+        ui.add_space(6.0);
+
+        ui.horizontal(|ui| {
+            let input_w = ui.available_width() - 62.0;
+            let mut enter_add = false;
+            let frame = egui::Frame::none()
+                .fill(BG_BASE)
+                .stroke(Stroke::new(1.0, BORDER_LIGHT))
+                .rounding(Rounding::same(7.0))
+                .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+                .show(ui, |ui| {
+                    ui.set_width((input_w - 16.0).max(140.0));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut state.bl_input)
+                            .frame(false)
+                            .desired_width(f32::INFINITY)
+                            .hint_text("e.g. gore, ai_generated, R-18G"),
+                    )
+                });
+            let resp = frame.inner;
+            if resp.changed() {
+                let word = state.bl_input.clone();
+                ctrl.trigger_autocomplete(state, &word, true);
             }
+            if resp.has_focus() && ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+                enter_add = true;
+            }
+            let add_clicked = ui
+                .add(
+                    egui::Button::new(RichText::new("Add").size(12.0).color(Color32::WHITE))
+                        .fill(SKY_500)
+                        .stroke(Stroke::NONE)
+                        .rounding(Rounding::same(7.0))
+                        .min_size(Vec2::new(54.0, 28.0)),
+                )
+                .clicked();
+            if (add_clicked || enter_add) && !state.bl_input.trim().is_empty() {
+                let tag = state.bl_input.trim().to_lowercase();
+                if !state.blacklisted_tags.contains(&tag) {
+                    state.blacklisted_tags.push(tag);
+                    ctrl.save_blacklist(state);
+                    state.recompute_filtered();
+                }
+                state.bl_input.clear();
+                state.bl_open = false;
+            }
+        });
 
+        if state.bl_open && (!state.bl_suggestions.is_empty() || !state.bl_related.is_empty()) {
+            ui.add_space(4.0);
+            egui::Frame::none()
+                .fill(BG_BASE)
+                .stroke(Stroke::new(1.0, BORDER_LIGHT))
+                .rounding(Rounding::same(7.0))
+                .inner_margin(6.0)
+                .show(ui, |ui| {
+                    for tag in state.bl_suggestions.clone() {
+                        let label = match &tag.translated_name {
+                            Some(tr) => format!("#{} ({})", tag.name, tr),
+                            None => format!("#{}", tag.name),
+                        };
+                        if ui.selectable_label(false, RichText::new(label).size(11.5).color(SKY_400)).clicked() {
+                            let t = tag.name.to_lowercase();
+                            if !state.blacklisted_tags.contains(&t) {
+                                state.blacklisted_tags.push(t);
+                                ctrl.save_blacklist(state);
+                                state.recompute_filtered();
+                            }
+                            state.bl_input.clear();
+                            state.bl_open = false;
+                        }
+                    }
+                });
+        }
+
+        ui.add_space(6.0);
+        if state.blacklisted_tags.is_empty() {
+            ui.label(RichText::new("No blacklisted tags yet.").size(11.0).color(TEXT_MUTED));
+        } else {
             ui.horizontal_wrapped(|ui| {
                 let mut remove_tag = None;
                 for tag in &state.blacklisted_tags {
                     if ui
                         .add(
-                            egui::Button::new(format!("{tag}  ×"))
+                            egui::Button::new(RichText::new(format!("{tag}  ×")).size(11.5).color(TEXT_PRIMARY))
                                 .fill(BG_BASE)
-                                .stroke(Stroke::new(1.0, BORDER)),
+                                .stroke(Stroke::new(1.0, BORDER))
+                                .rounding(Rounding::same(6.0)),
                         )
                         .clicked()
                     {
@@ -314,87 +535,169 @@ pub fn render_settings_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Co
                     state.recompute_filtered();
                 }
             });
+        }
 
-            ui.add_space(10.0);
-            ui.separator();
-            if ui
-                .button(if state.settings_nerd_open {
-                    "Nerd Settings (Cache & Prefetch) ▾"
-                } else {
-                    "Nerd Settings (Cache & Prefetch) ▸"
-                })
-                .clicked()
-            {
-                state.settings_nerd_open = !state.settings_nerd_open;
-            }
+        ui.add_space(14.0);
+        ui.separator();
+        ui.add_space(6.0);
 
-            if state.settings_nerd_open {
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.label("Prefetch Concurrency:");
+        // Collapsible Nerd Settings (using clean ASCII chevron, no missing glyph boxes)
+        let nerd_label = if state.settings_nerd_open {
+            "Nerd Settings (Cache & Prefetch)  v"
+        } else {
+            "Nerd Settings (Cache & Prefetch)  >"
+        };
+        if ui
+            .add(
+                egui::Button::new(RichText::new(nerd_label).size(12.0).color(TEXT_SECONDARY))
+                    .fill(Color32::TRANSPARENT)
+                    .stroke(Stroke::NONE),
+            )
+            .clicked()
+        {
+            state.settings_nerd_open = !state.settings_nerd_open;
+        }
+
+        if state.settings_nerd_open {
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Prefetch Concurrency").size(12.0).color(TEXT_PRIMARY));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(
                         RichText::new(format!("{} streams", state.prefetch_concurrency))
                             .monospace()
+                            .size(12.0)
                             .color(SKY_400),
                     );
                 });
-                let mut conc = state.prefetch_concurrency as f32;
-                if ui.add(egui::Slider::new(&mut conc, 2.0..=8.0).step_by(1.0)).changed() {
-                    let c = conc as usize;
-                    state.prefetch_concurrency = c;
-                    ctrl.core.prefetcher.set_concurrency(c);
-                    let _ = ctrl.core.presets.set_setting("prefetch_concurrency", &c.to_string());
-                }
+            });
+            let mut conc = state.prefetch_concurrency as f32;
+            if custom_slider(ui, &mut conc, 2.0, 8.0, 1.0) {
+                let c = conc as usize;
+                state.prefetch_concurrency = c;
+                ctrl.core.prefetcher.set_concurrency(c);
+                let _ = ctrl.core.presets.set_setting("prefetch_concurrency", &c.to_string());
+            }
 
-                ui.horizontal(|ui| {
-                    ui.label("Disk Cache Limit (L2):");
-                    for gib in [1u64, 2, 5] {
-                        if ui
-                            .selectable_label(state.l2_max_gib == gib, format!("{gib} GiB"))
-                            .clicked()
-                        {
-                            state.l2_max_gib = gib;
-                            let bytes = gib * 1024 * 1024 * 1024;
-                            ctrl.core.proxy.cache.l2.set_max_bytes(bytes);
-                            let _ = ctrl.core.presets.set_setting("l2_max_bytes", &bytes.to_string());
-                            let core = Arc::clone(&ctrl.core);
-                            let tx = ctrl.tx.clone();
-                            ctrl.runtime.spawn(async move {
-                                let res = core.proxy.cache.l2.evict_if_needed().await.map_err(|e| e.to_string());
-                                let _ = tx.send(AppEvent::CacheEvicted(res));
-                            });
-                        }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Disk Cache Limit (L2)").size(12.0).color(TEXT_PRIMARY));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(format!("{} GiB", state.l2_max_gib))
+                            .monospace()
+                            .size(12.0)
+                            .color(SKY_400),
+                    );
+                });
+            });
+            ui.add_space(4.0);
+            ui.columns(3, |cols| {
+                for (col_idx, gib) in [1u64, 2, 5].into_iter().enumerate() {
+                    let active = state.l2_max_gib == gib;
+                    if cols[col_idx]
+                        .add(
+                            egui::Button::new(
+                                RichText::new(format!("{gib} GiB"))
+                                    .monospace()
+                                    .size(12.0)
+                                    .color(if active { SKY_400 } else { TEXT_SECONDARY }),
+                            )
+                            .fill(if active {
+                                Color32::from_rgba_unmultiplied(14, 165, 233, 35)
+                            } else {
+                                BG_BASE
+                            })
+                            .stroke(Stroke::new(1.0, if active { SKY_500 } else { BORDER_LIGHT }))
+                            .rounding(Rounding::same(7.0))
+                            .min_size(Vec2::new(cols[col_idx].available_width(), 28.0)),
+                        )
+                        .clicked()
+                    {
+                        state.l2_max_gib = gib;
+                        let bytes = gib * 1024 * 1024 * 1024;
+                        ctrl.core.proxy.cache.l2.set_max_bytes(bytes);
+                        let _ = ctrl.core.presets.set_setting("l2_max_bytes", &bytes.to_string());
+                        let core = Arc::clone(&ctrl.core);
+                        let tx = ctrl.tx.clone();
+                        ctrl.runtime.spawn(async move {
+                            let res = core.proxy.cache.l2.evict_if_needed().await.map_err(|e| e.to_string());
+                            let _ = tx.send(AppEvent::CacheEvicted(res));
+                        });
                     }
+                }
+            });
+
+            ui.add_space(10.0);
+            let l1_entries = ctrl.core.proxy.cache.l1.entry_count();
+            let l1_mib = ctrl.core.proxy.cache.l1.weighted_size() as f64 / (1024.0 * 1024.0);
+            let l2_mib = ctrl.core.proxy.cache.l2.total_bytes().unwrap_or(0) as f64 / (1024.0 * 1024.0);
+
+            egui::Frame::none()
+                .fill(BG_BASE)
+                .stroke(Stroke::new(1.0, BORDER))
+                .rounding(Rounding::same(8.0))
+                .inner_margin(10.0)
+                .show(ui, |ui| {
+                    ui.label(RichText::new("Two-Tier Cache Usage").size(11.5).color(TEXT_PRIMARY));
+                    ui.add_space(6.0);
+                    ui.columns(3, |cols| {
+                        cols[0].label(RichText::new("L1 Items").size(10.0).color(TEXT_MUTED));
+                        cols[0].label(RichText::new(format!("{l1_entries}")).monospace().size(12.0));
+
+                        cols[1].label(RichText::new("L1 Memory").size(10.0).color(TEXT_MUTED));
+                        cols[1].label(RichText::new(format!("{l1_mib:.2} MiB")).monospace().size(12.0));
+
+                        cols[2].label(RichText::new("L2 Disk").size(10.0).color(TEXT_MUTED));
+                        cols[2].label(RichText::new(format!("{l2_mib:.2} MiB")).monospace().size(12.0));
+                    });
                 });
 
-                let l1_entries = ctrl.core.proxy.cache.l1.entry_count();
-                let l1_mib = ctrl.core.proxy.cache.l1.weighted_size() as f64 / (1024.0 * 1024.0);
-                let l2_mib = ctrl.core.proxy.cache.l2.total_bytes().unwrap_or(0) as f64 / (1024.0 * 1024.0);
-                ui.label(
-                    RichText::new(format!(
-                        "L1: {l1_entries} items ({l1_mib:.2} MiB)  |  L2: {l2_mib:.2} MiB"
-                    ))
-                    .monospace()
-                    .size(11.0)
-                    .color(TEXT_SECONDARY),
-                );
+            if let Some(ref msg) = state.settings_status_msg {
+                ui.add_space(6.0);
+                ui.label(RichText::new(msg).size(11.5).color(EMERALD_400));
+            }
 
-                if let Some(ref msg) = state.settings_status_msg {
-                    ui.label(RichText::new(msg).size(11.5).color(EMERALD_400));
-                }
+            ui.add_space(8.0);
+            if ui
+                .add(
+                    egui::Button::new(RichText::new("Clear L1 & Run L2 Eviction").size(12.0).color(TEXT_PRIMARY))
+                        .fill(BG_BASE)
+                        .stroke(Stroke::new(1.0, BORDER_LIGHT))
+                        .rounding(Rounding::same(7.0))
+                        .min_size(Vec2::new(ui.available_width(), 30.0)),
+                )
+                .clicked()
+            {
+                ctrl.core.proxy.cache.l1.invalidate_all();
+                let core = Arc::clone(&ctrl.core);
+                let tx = ctrl.tx.clone();
+                ctrl.runtime.spawn(async move {
+                    let res = core.proxy.cache.l2.evict_if_needed().await.map_err(|e| e.to_string());
+                    let _ = tx.send(AppEvent::CacheEvicted(res));
+                });
+            }
+        }
 
-                if ui.button("Clear L1 & Run L2 Eviction").clicked() {
-                    ctrl.core.proxy.cache.l1.invalidate_all();
-                    let core = Arc::clone(&ctrl.core);
-                    let tx = ctrl.tx.clone();
-                    ctrl.runtime.spawn(async move {
-                        let res = core.proxy.cache.l2.evict_if_needed().await.map_err(|e| e.to_string());
-                        let _ = tx.send(AppEvent::CacheEvicted(res));
-                    });
-                }
+        ui.add_space(16.0);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .add(
+                    egui::Button::new(RichText::new("Done").size(12.0).color(Color32::WHITE))
+                        .fill(SKY_500)
+                        .stroke(Stroke::NONE)
+                        .rounding(Rounding::same(7.0))
+                        .min_size(Vec2::new(72.0, 30.0)),
+                )
+                .clicked()
+            {
+                close_requested = true;
             }
         });
+    });
 
+    if close_requested {
+        open = false;
+    }
     state.settings_open = open;
-    let _ = (BG_ELEVATED, TEXT_MUTED);
 }

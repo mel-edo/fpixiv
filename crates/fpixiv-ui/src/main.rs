@@ -206,21 +206,36 @@ impl eframe::App for FpixivApp {
                 {
                     egui::Area::new(egui::Id::new("pending_home_pill"))
                         .order(egui::Order::Foreground)
-                        .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 118.0))
+                        .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 106.0))
                         .show(ctx, |ui| {
-                            if ui
-                                .add(
-                                    egui::Button::new(
-                                        RichText::new("↻  New artworks available, click to refresh")
-                                            .size(12.0)
-                                            .color(theme::TEXT_PRIMARY),
-                                    )
-                                    .fill(theme::BG_SURFACE)
-                                    .stroke(Stroke::new(1.0, theme::SKY_500))
-                                    .rounding(Rounding::same(8.0)),
-                                )
-                                .clicked()
-                            {
+                            let resp = egui::Frame::none()
+                                .fill(Color32::from_rgba_unmultiplied(23, 23, 23, 242))
+                                .stroke(Stroke::new(1.0, theme::BORDER_LIGHT))
+                                .rounding(Rounding::same(10.0))
+                                .inner_margin(egui::Margin::symmetric(14.0, 7.0))
+                                .shadow(egui::Shadow {
+                                    offset: Vec2::new(0.0, 6.0),
+                                    blur: 16.0,
+                                    spread: 0.0,
+                                    color: Color32::from_rgba_unmultiplied(0, 0, 0, 140),
+                                })
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        let (ic_rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
+                                        ui::icons::paint_reload(ui.painter(), ic_rect.center(), 5.5, theme::SKY_400);
+                                        ui.label(
+                                            RichText::new("New artworks available, click to refresh")
+                                                .size(12.0)
+                                                .color(theme::TEXT_PRIMARY),
+                                        );
+                                    });
+                                })
+                                .response
+                                .interact(egui::Sense::click());
+                            if resp.hovered() {
+                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            if resp.clicked() {
                                 self.ctrl.apply_pending_home_feed(&mut self.state);
                             }
                         });
@@ -230,10 +245,12 @@ impl eframe::App for FpixivApp {
                     || (self.state.feed_loading && self.state.filtered_artworks.is_empty())
                 {
                     let elapsed = self.state.boot_started.elapsed().as_secs_f32();
-                    let expanded = (elapsed % 2.0) > 0.34;
+                    let cycle = elapsed % 2.0;
+                    let expand_t = ((cycle - 0.34) / 0.45).clamp(0.0, 1.0);
                     let pct = (((elapsed * 0.65) % 0.85) + 0.12).min(0.95);
                     ui.centered_and_justified(|ui| {
-                        render_fpx_brand_loader(ui, expanded, pct, 1.0);
+                        let center = ui.max_rect().center();
+                        render_fpx_brand_loader(ui, center, expand_t, pct, 1.0);
                     });
                     ctx.request_repaint();
                 } else if self.state.filtered_artworks.is_empty() {
@@ -328,20 +345,13 @@ impl eframe::App for FpixivApp {
         render_auth_modal(ctx, &mut self.state, &self.ctrl);
         render_settings_modal(ctx, &mut self.state, &self.ctrl);
 
-        // Startup Splash: Welcome / Welcome back -> f(px) -> f(ast) pixiv + fade-out
+        // Startup Splash: smooth Welcome / Welcome back -> f(px) -> f(ast) pixiv + fade-out
         if !self.state.splash_dismissed {
             let elapsed = self.state.boot_started.elapsed().as_secs_f32();
             let ready = !self.state.auth_status.has_refresh_token
                 || self.state.initial_images_ready
                 || elapsed > 3.8;
             let anim_done = elapsed >= 1.45;
-            let done_at = if anim_done && ready { 1.45f32 } else { 3.8f32 };
-
-            let fade_out_start = if anim_done && ready {
-                elapsed.max(1.45).min(done_at + 0.12)
-            } else {
-                3.8
-            };
 
             let alpha = if ready && anim_done {
                 let since_ready = (elapsed - 1.45).max(0.0);
@@ -356,7 +366,6 @@ impl eframe::App for FpixivApp {
             } else {
                 1.0
             };
-            let _ = fade_out_start;
 
             if !self.state.splash_dismissed {
                 let screen = ctx.screen_rect();
@@ -365,17 +374,28 @@ impl eframe::App for FpixivApp {
                     .fixed_pos(screen.min)
                     .show(ctx, |ui| {
                         ui.set_min_size(screen.size());
-                        ui.multiply_opacity(alpha);
-                        ui.painter().rect_filled(screen, Rounding::ZERO, theme::BG_BASE);
+                        ui.painter().rect_filled(
+                            screen,
+                            Rounding::ZERO,
+                            Color32::from_rgba_unmultiplied(10, 10, 10, (alpha * 255.0) as u8),
+                        );
 
                         let is_logged_in = self.state.auth_status.has_refresh_token
                             || self.state.auth_status.is_authenticated;
                         let center = screen.center();
 
-                        if elapsed < 0.58 {
-                            let welcome_alpha = (elapsed / 0.22).clamp(0.0, 1.0);
+                        // Stage 1: Welcome / Welcome back (0.0s .. 0.72s)
+                        if elapsed < 0.75 {
+                            let fade_in = (elapsed / 0.22).clamp(0.0, 1.0);
+                            let fade_out = 1.0 - ((elapsed - 0.50) / 0.24).clamp(0.0, 1.0);
+                            let w_alpha = (fade_in * fade_out * alpha).clamp(0.0, 1.0);
+                            let slide_y = if elapsed > 0.50 {
+                                -6.0 * ((elapsed - 0.50) / 0.24).clamp(0.0, 1.0)
+                            } else {
+                                (1.0 - fade_in) * 6.0
+                            };
                             ui.painter().text(
-                                center,
+                                center + Vec2::new(0.0, slide_y),
                                 Align2::CENTER_CENTER,
                                 if is_logged_in { "Welcome back" } else { "Welcome" },
                                 egui::FontId::proportional(22.0),
@@ -383,20 +403,28 @@ impl eframe::App for FpixivApp {
                                     229,
                                     229,
                                     229,
-                                    (welcome_alpha * 255.0) as u8,
+                                    (w_alpha * 255.0) as u8,
                                 ),
                             );
-                        } else {
-                            let expanded = elapsed >= 0.92;
+                        }
+
+                        // Stage 2 -> 3: f(px) morphing smoothly into f(ast) pixiv (0.56s+)
+                        if elapsed >= 0.56 {
+                            let brand_in = ((elapsed - 0.56) / 0.26).clamp(0.0, 1.0);
+                            let brand_slide = (1.0 - brand_in) * 6.0;
+                            let expand_t = ((elapsed - 0.92) / 0.45).clamp(0.0, 1.0);
                             let pct = if ready && anim_done {
                                 1.0
                             } else {
-                                (0.12 + (elapsed - 0.58) * 0.55).clamp(0.12, 0.94)
+                                (0.12 + (elapsed - 0.56) * 0.55).clamp(0.12, 0.95)
                             };
-                            let box_rect = egui::Rect::from_center_size(center, Vec2::new(260.0, 90.0));
-                            ui.allocate_ui_at_rect(box_rect, |ui| {
-                                render_fpx_brand_loader(ui, expanded, pct, alpha);
-                            });
+                            render_fpx_brand_loader(
+                                ui,
+                                center + Vec2::new(0.0, brand_slide),
+                                expand_t,
+                                pct,
+                                brand_in * alpha,
+                            );
                         }
                     });
                 ctx.request_repaint();
@@ -405,41 +433,83 @@ impl eframe::App for FpixivApp {
     }
 }
 
-fn render_fpx_brand_loader(ui: &mut egui::Ui, expanded: bool, progress: f32, alpha: f32) {
+fn render_fpx_brand_loader(
+    ui: &mut egui::Ui,
+    center: egui::Pos2,
+    expand_t: f32,
+    progress: f32,
+    alpha: f32,
+) {
+    // Cubic ease-out for smooth morphing
+    let ease = 1.0 - (1.0 - expand_t.clamp(0.0, 1.0)).powi(3);
     let a = (alpha * 255.0).round() as u8;
     let white = Color32::from_rgba_unmultiplied(255, 255, 255, a);
     let sky = Color32::from_rgba_unmultiplied(56, 189, 248, a);
     let track = Color32::from_rgba_unmultiplied(38, 38, 38, a);
 
-    ui.vertical_centered(|ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            let total_w = if expanded { 154.0 } else { 72.0 };
-            let pad = ((ui.available_width() - total_w) * 0.5).max(0.0);
-            ui.add_space(pad);
-            ui.label(RichText::new("f").strong().size(30.0).color(white));
-            ui.label(RichText::new("(").strong().size(30.0).color(sky));
-            ui.label(
-                RichText::new(if expanded { "ast" } else { "px" })
-                    .strong()
-                    .size(30.0)
-                    .color(sky),
-            );
-            ui.label(RichText::new(")").strong().size(30.0).color(sky));
-            if expanded {
-                ui.add_space(6.0);
-                ui.label(RichText::new("pixiv").strong().size(30.0).color(white));
-            }
-        });
-        ui.add_space(10.0);
-        let (bar_rect, _) = ui.allocate_exact_size(Vec2::new(176.0, 3.0), egui::Sense::hover());
-        ui.painter()
-            .rect_filled(bar_rect, Rounding::same(1.5), track);
-        let fill_w = bar_rect.width() * progress.clamp(0.0, 1.0);
-        let fill_rect = egui::Rect::from_min_size(bar_rect.min, Vec2::new(fill_w, bar_rect.height()));
-        ui.painter()
-            .rect_filled(fill_rect, Rounding::same(1.5), sky);
-    });
+    let painter = ui.painter();
+    let font = egui::FontId::proportional(30.0);
+
+    let g_f = painter.layout_no_wrap("f".to_owned(), font.clone(), white);
+    let g_lp = painter.layout_no_wrap("(".to_owned(), font.clone(), sky);
+    let g_px = painter.layout_no_wrap("px".to_owned(), font.clone(), sky);
+    let g_ast = painter.layout_no_wrap("ast".to_owned(), font.clone(), sky);
+    let g_rp = painter.layout_no_wrap(")".to_owned(), font.clone(), sky);
+    let g_pixiv = painter.layout_no_wrap("pixiv".to_owned(), font.clone(), white);
+
+    let mid_w = g_px.size().x + (g_ast.size().x - g_px.size().x) * ease;
+    let pixiv_gap = 7.0 * ease;
+    let pixiv_w = g_pixiv.size().x * ease;
+    let total_w = g_f.size().x + g_lp.size().x + mid_w + g_rp.size().x + pixiv_gap + pixiv_w;
+
+    let mut x = center.x - total_w * 0.5;
+    let text_y = center.y - 26.0;
+
+    painter.galley(egui::Pos2::new(x, text_y), g_f.clone(), white);
+    x += g_f.size().x;
+    painter.galley(egui::Pos2::new(x, text_y), g_lp.clone(), sky);
+    x += g_lp.size().x;
+
+    // Crossfade px -> ast inside the expanding slot
+    let px_a = ((1.0 - ease * 1.4).clamp(0.0, 1.0) * alpha * 255.0) as u8;
+    let ast_a = ((ease * 1.2 - 0.1).clamp(0.0, 1.0) * alpha * 255.0) as u8;
+    if px_a > 0 {
+        let col = Color32::from_rgba_unmultiplied(56, 189, 248, px_a);
+        painter.galley(
+            egui::Pos2::new(x, text_y),
+            painter.layout_no_wrap("px".to_owned(), font.clone(), col),
+            col,
+        );
+    }
+    if ast_a > 0 {
+        let col = Color32::from_rgba_unmultiplied(56, 189, 248, ast_a);
+        painter.galley(
+            egui::Pos2::new(x, text_y),
+            painter.layout_no_wrap("ast".to_owned(), font.clone(), col),
+            col,
+        );
+    }
+    x += mid_w;
+
+    painter.galley(egui::Pos2::new(x, text_y), g_rp.clone(), sky);
+    x += g_rp.size().x + pixiv_gap;
+
+    let pixiv_a = (ease * alpha * 255.0) as u8;
+    if pixiv_a > 0 {
+        let col = Color32::from_rgba_unmultiplied(255, 255, 255, pixiv_a);
+        painter.galley(
+            egui::Pos2::new(x, text_y),
+            painter.layout_no_wrap("pixiv".to_owned(), font, col),
+            col,
+        );
+    }
+
+    // Progress bar below
+    let bar_rect = egui::Rect::from_center_size(center + Vec2::new(0.0, 22.0), Vec2::new(176.0, 3.0));
+    painter.rect_filled(bar_rect, Rounding::same(1.5), track);
+    let fill_w = bar_rect.width() * progress.clamp(0.0, 1.0);
+    let fill_rect = egui::Rect::from_min_size(bar_rect.min, Vec2::new(fill_w, bar_rect.height()));
+    painter.rect_filled(fill_rect, Rounding::same(1.5), sky);
 }
 
 fn main() -> eframe::Result<()> {

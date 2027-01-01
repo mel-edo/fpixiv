@@ -9,6 +9,9 @@ use crate::theme::{
     ROSE_500, SKY_400, SKY_500, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 use crate::ui::grid::{render_masonry_grid_inline, GridAction, GridRuntime};
+use crate::ui::icons::{
+    paint_chevron_left, paint_chevron_right, paint_download, paint_download_all, paint_heart,
+};
 
 pub fn render_viewer(
     ctx: &egui::Context,
@@ -268,14 +271,18 @@ pub fn render_viewer(
 
                 // Main Scrollable Stage + Inline Related Artworks
                 ui.allocate_ui(Vec2::new(stage_w, body_h), |ui| {
+                    ui.set_min_width(stage_w);
+                    ui.set_max_width(stage_w);
                     egui::ScrollArea::vertical()
                         .id_salt(("viewer_scroll", art.id))
+                        .max_height(body_h)
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
+                            ui.set_width(stage_w);
                             let stage_h = if state.viewer.scale > 1.0 {
                                 (body_h - 12.0).max(320.0)
                             } else {
-                                (body_h - 100.0).max(320.0)
+                                (body_h - 90.0).max(320.0)
                             };
                             let stage_rect = ui.allocate_exact_size(Vec2::new(stage_w, stage_h), Sense::click_and_drag());
 
@@ -526,20 +533,38 @@ fn render_single_or_hstrip_stage(
         }
     }
 
-    // Left / Right nav buttons
-    let prev_btn = Rect::from_center_size(
-        Pos2::new(stage_rect.min.x + 28.0, stage_rect.center().y),
-        Vec2::splat(38.0),
+    // Left / Right vector nav buttons
+    let prev_center = Pos2::new(stage_rect.min.x + 28.0, stage_rect.center().y);
+    let prev_rect = Rect::from_center_size(prev_center, Vec2::splat(38.0));
+    let prev_resp = ui.interact(prev_rect, ui.id().with("viewer_prev_btn"), Sense::click());
+    ui.painter().circle(
+        prev_center,
+        19.0,
+        Color32::from_rgba_unmultiplied(12, 12, 12, if prev_resp.hovered() { 225 } else { 170 }),
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 38)),
     );
-    let next_btn = Rect::from_center_size(
-        Pos2::new(stage_rect.max.x - 28.0, stage_rect.center().y),
-        Vec2::splat(38.0),
-    );
-
-    if ui.put(prev_btn, egui::Button::new("‹").rounding(Rounding::same(19.0))).clicked() {
+    paint_chevron_left(ui.painter(), prev_center, 6.0, Color32::WHITE);
+    if prev_resp.hovered() {
+        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if prev_resp.on_hover_text("Previous (Left / A)").clicked() {
         viewer_prev(state, ctrl, art);
     }
-    if ui.put(next_btn, egui::Button::new("›").rounding(Rounding::same(19.0))).clicked() {
+
+    let next_center = Pos2::new(stage_rect.max.x - 28.0, stage_rect.center().y);
+    let next_rect = Rect::from_center_size(next_center, Vec2::splat(38.0));
+    let next_resp = ui.interact(next_rect, ui.id().with("viewer_next_btn"), Sense::click());
+    ui.painter().circle(
+        next_center,
+        19.0,
+        Color32::from_rgba_unmultiplied(12, 12, 12, if next_resp.hovered() { 225 } else { 170 }),
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 38)),
+    );
+    paint_chevron_right(ui.painter(), next_center, 6.0, Color32::WHITE);
+    if next_resp.hovered() {
+        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if next_resp.on_hover_text("Next (Right / D)").clicked() {
         viewer_next(state, ctrl, art);
     }
 
@@ -547,33 +572,75 @@ fn render_single_or_hstrip_stage(
     let bottom_y = stage_rect.max.y - 28.0;
     let mut rx = stage_rect.max.x - 28.0;
 
-    let heart_rect = Rect::from_center_size(Pos2::new(rx, bottom_y), Vec2::splat(38.0));
-    let heart_btn = egui::Button::new(
-        RichText::new(if art.is_bookmarked { "♥" } else { "♡" })
-            .size(16.0)
-            .color(Color32::WHITE),
-    )
-    .fill(if art.is_bookmarked { ROSE_500 } else { BG_SURFACE })
-    .rounding(Rounding::same(19.0));
-    if ui.put(heart_rect, heart_btn).on_hover_text(format!("Bookmark (B) · {}", art.total_bookmarks)).clicked() {
+    let heart_center = Pos2::new(rx, bottom_y);
+    let heart_rect = Rect::from_center_size(heart_center, Vec2::splat(38.0));
+    let heart_resp = ui.interact(heart_rect, ui.id().with("viewer_heart_btn"), Sense::click());
+    let heart_bg = if art.is_bookmarked {
+        ROSE_500
+    } else if heart_resp.hovered() {
+        Color32::from_rgba_unmultiplied(244, 63, 94, 210)
+    } else {
+        Color32::from_rgba_unmultiplied(12, 12, 12, 185)
+    };
+    ui.painter().circle(
+        heart_center,
+        19.0,
+        heart_bg,
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 42)),
+    );
+    paint_heart(ui.painter(), heart_center, 7.2, art.is_bookmarked, Color32::WHITE);
+    if heart_resp.hovered() {
+        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if heart_resp
+        .on_hover_text(format!("Bookmark (B) · {}", art.total_bookmarks))
+        .clicked()
+    {
         ctrl.toggle_bookmark(state, art);
     }
     rx -= 46.0;
 
-    let dl_rect = Rect::from_center_size(Pos2::new(rx, bottom_y), Vec2::splat(38.0));
-    if ui
-        .put(dl_rect, egui::Button::new("⬇").rounding(Rounding::same(19.0)))
-        .on_hover_text("Download original (current page)")
-        .clicked()
-    {
+    let dl_center = Pos2::new(rx, bottom_y);
+    let dl_rect = Rect::from_center_size(dl_center, Vec2::splat(38.0));
+    let dl_resp = ui.interact(dl_rect, ui.id().with("viewer_dl_btn"), Sense::click());
+    ui.painter().circle(
+        dl_center,
+        19.0,
+        if dl_resp.hovered() {
+            SKY_500
+        } else {
+            Color32::from_rgba_unmultiplied(12, 12, 12, 185)
+        },
+        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 42)),
+    );
+    paint_download(ui.painter(), dl_center, Color32::WHITE);
+    if dl_resp.hovered() {
+        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if dl_resp.on_hover_text("Download original (current page)").clicked() {
         ctrl.download_pages(state, false);
     }
     rx -= 46.0;
 
     if art.page_count > 1 {
-        let dl_all_rect = Rect::from_center_size(Pos2::new(rx, bottom_y), Vec2::splat(38.0));
-        if ui
-            .put(dl_all_rect, egui::Button::new("⭳").rounding(Rounding::same(19.0)))
+        let dl_all_center = Pos2::new(rx, bottom_y);
+        let dl_all_rect = Rect::from_center_size(dl_all_center, Vec2::splat(38.0));
+        let dl_all_resp = ui.interact(dl_all_rect, ui.id().with("viewer_dl_all_btn"), Sense::click());
+        ui.painter().circle(
+            dl_all_center,
+            19.0,
+            if dl_all_resp.hovered() {
+                SKY_500
+            } else {
+                Color32::from_rgba_unmultiplied(12, 12, 12, 185)
+            },
+            Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 42)),
+        );
+        paint_download_all(ui.painter(), dl_all_center, Color32::WHITE);
+        if dl_all_resp.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if dl_all_resp
             .on_hover_text(format!("Save all {} pages (original)", art.page_count))
             .clicked()
         {

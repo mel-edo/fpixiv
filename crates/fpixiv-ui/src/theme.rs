@@ -37,8 +37,14 @@ pub fn apply_dark_theme(ctx: &egui::Context) {
     style.visuals.widgets.active.bg_fill = SKY_500;
     style.visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(14, 165, 233, 60);
     style.visuals.selection.stroke = egui::Stroke::new(1.0, SKY_400);
-    style.visuals.window_rounding = egui::Rounding::same(10.0);
+    style.visuals.window_rounding = egui::Rounding::same(12.0);
     style.visuals.menu_rounding = egui::Rounding::same(8.0);
-    style.spacing.scroll.bar_width = 8.0;
+    style.visuals.widgets.inactive.rounding = egui::Rounding::same(7.0);
+    style.visuals.widgets.hovered.rounding = egui::Rounding::same(7.0);
+    style.visuals.widgets.active.rounding = egui::Rounding::same(7.0);
+    style.spacing.button_padding = egui::Vec2::new(10.0, 5.0);
+    style.spacing.item_spacing = egui::Vec2::new(8.0, 6.0);
+    style.spacing.interact_size = egui::Vec2::new(36.0, 26.0);
+    style.spacing.scroll.bar_width = 7.0;
     ctx.set_style(style);
 }

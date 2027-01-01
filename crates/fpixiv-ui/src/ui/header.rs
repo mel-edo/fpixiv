@@ -1,8 +1,12 @@
-use egui::{Color32, RichText, Rounding, Stroke, TextureId, Vec2};
+use egui::{Color32, RichText, Rounding, Sense, Stroke, TextureId, Vec2};
 
 use crate::controller::Controller;
 use crate::state::{BookmarkRestrict, FeedMode, HistoryRange, RankingMode, UiState};
-use crate::theme::{AMBER_500, BG_BASE, BG_ELEVATED, BG_SURFACE, BORDER, EMERALD_400, SKY_400, SKY_500, TEXT_PRIMARY, TEXT_SECONDARY};
+use crate::theme::{
+    AMBER_500, BG_ELEVATED, BG_SURFACE, BORDER, BORDER_LIGHT, EMERALD_400, SKY_400, SKY_500,
+    TEXT_PRIMARY, TEXT_SECONDARY,
+};
+use crate::ui::icons::{paint_reload, paint_user};
 
 pub fn render_header(
     ui: &mut egui::Ui,
@@ -10,7 +14,7 @@ pub fn render_header(
     ctrl: &Controller,
     wordmark: Option<(TextureId, Vec2)>,
 ) {
-    ui.horizontal_wrapped(|ui| {
+    ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(10.0, 6.0);
 
         // Wordmark button -> Go Home
@@ -29,7 +33,7 @@ pub fn render_header(
             ctrl.load_feed(state, Some(FeedMode::Recommended), false, false);
         }
 
-        // Feed Tabs
+        // Segmented Feed Tabs
         egui::Frame::none()
             .fill(BG_SURFACE)
             .stroke(Stroke::new(1.0, BORDER))
@@ -37,7 +41,7 @@ pub fn render_header(
             .inner_margin(egui::Margin::symmetric(4.0, 3.0))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.spacing_mut().item_spacing.x = 3.0;
                     let tabs = [
                         (FeedMode::Recommended, "Home"),
                         (FeedMode::Ranking, "Ranking"),
@@ -54,7 +58,8 @@ pub fn render_header(
                         )
                         .fill(if active { SKY_500 } else { Color32::TRANSPARENT })
                         .stroke(Stroke::NONE)
-                        .rounding(Rounding::same(6.0));
+                        .rounding(Rounding::same(6.0))
+                        .min_size(Vec2::new(0.0, 24.0));
                         if ui.add(btn).clicked() {
                             state.query_text.clear();
                             state.query_error = None;
@@ -64,31 +69,39 @@ pub fn render_header(
                 });
             });
 
-        // Reload button (Home / Search)
+        // Vector Reload Button (Home / Search)
         if matches!(state.feed_mode, FeedMode::Recommended | FeedMode::Search) {
             let has_pending = state.pending_home_feed.is_some();
-            let reload_btn = egui::Button::new(
-                RichText::new(if state.feed_loading { "⟳" } else { "↻" })
-                    .size(14.0)
-                    .color(if has_pending && !state.feed_loading {
-                        SKY_400
-                    } else {
-                        TEXT_SECONDARY
-                    }),
-            )
-            .fill(BG_SURFACE)
-            .stroke(Stroke::new(
-                1.0,
-                if has_pending && !state.feed_loading { SKY_500 } else { BORDER },
-            ))
-            .rounding(Rounding::same(8.0));
-
+            let (rect, resp) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+            let bg = if resp.hovered() && !state.feed_loading {
+                BG_ELEVATED
+            } else {
+                BG_SURFACE
+            };
+            let border = if has_pending && !state.feed_loading {
+                SKY_500
+            } else {
+                BORDER
+            };
+            ui.painter()
+                .rect(rect, Rounding::same(8.0), bg, Stroke::new(1.0, border));
+            let icon_col = if state.feed_loading || has_pending {
+                SKY_400
+            } else if resp.hovered() {
+                Color32::WHITE
+            } else {
+                TEXT_SECONDARY
+            };
+            paint_reload(ui.painter(), rect.center(), 6.0, icon_col);
+            if resp.hovered() && !state.feed_loading {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
             let tip = if has_pending {
                 "New artworks available, click to refresh (Ctrl+R)"
             } else {
                 "Reload Home feed (Ctrl+R)"
             };
-            if ui.add_enabled(!state.feed_loading, reload_btn).on_hover_text(tip).clicked() {
+            if resp.on_hover_text(tip).clicked() && !state.feed_loading {
                 state.query_text.clear();
                 state.query_error = None;
                 ctrl.load_feed(state, Some(FeedMode::Recommended), true, false);
@@ -154,7 +167,8 @@ pub fn render_header(
                         egui::Button::new(RichText::new("Clear").size(12.0).color(TEXT_SECONDARY))
                             .fill(BG_SURFACE)
                             .stroke(Stroke::new(1.0, BORDER))
-                            .rounding(Rounding::same(8.0)),
+                            .rounding(Rounding::same(8.0))
+                            .min_size(Vec2::new(56.0, 28.0)),
                     )
                     .clicked()
                 {
@@ -167,7 +181,7 @@ pub fn render_header(
             _ => {}
         }
 
-        // Right-side Settings & Auth buttons
+        // Right-side Auth & Settings buttons
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let auth_color = if state.auth_status.is_authenticated {
                 EMERALD_400
@@ -186,16 +200,19 @@ pub fn render_header(
             } else {
                 "Configure Pixiv Auth".to_owned()
             };
-            if ui
-                .add(
-                    egui::Button::new(RichText::new("👤").size(13.0).color(auth_color))
-                        .fill(BG_SURFACE)
-                        .stroke(Stroke::new(1.0, BORDER))
-                        .rounding(Rounding::same(8.0)),
-                )
-                .on_hover_text(auth_tip)
-                .clicked()
-            {
+
+            let (auth_rect, auth_resp) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+            ui.painter().rect(
+                auth_rect,
+                Rounding::same(8.0),
+                if auth_resp.hovered() { BG_ELEVATED } else { BG_SURFACE },
+                Stroke::new(1.0, BORDER),
+            );
+            paint_user(ui.painter(), auth_rect.center(), auth_color);
+            if auth_resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if auth_resp.on_hover_text(auth_tip).clicked() {
                 state.auth_open = true;
             }
 
@@ -203,8 +220,9 @@ pub fn render_header(
                 .add(
                     egui::Button::new(RichText::new("Settings").size(12.0).color(TEXT_PRIMARY))
                         .fill(BG_SURFACE)
-                        .stroke(Stroke::new(1.0, BORDER))
-                        .rounding(Rounding::same(8.0)),
+                        .stroke(Stroke::new(1.0, BORDER_LIGHT))
+                        .rounding(Rounding::same(8.0))
+                        .min_size(Vec2::new(72.0, 30.0)),
                 )
                 .clicked()
             {
@@ -213,6 +231,4 @@ pub fn render_header(
             }
         });
     });
-
-    let _ = (BG_BASE, BG_ELEVATED);
 }
