@@ -150,24 +150,39 @@ impl eframe::App for FpixivApp {
         self.ctrl.process_events(&mut self.state, &mut self.rx);
         self.handle_global_shortcuts(ctx);
 
-        // Boost vertical scroll speed and support ArrowUp/ArrowDown scrolling in both feed and viewer
+        // Boost vertical scroll speed and support ArrowUp/ArrowDown scrolling in both feed and viewer.
+        // When the viewer is zooming (Ctrl+Scroll or scale > 1.0), consume scroll delta for zoom
+        // so the outer ScrollArea never scrolls underneath.
         let allow_arrow_scroll = !self.state.query_focused
             && !self.state.auth_open
             && !self.state.settings_open
             && !self.state.ac_open;
+        let mut zoom_scroll_y = 0.0f32;
+        let viewer_active = self.state.viewer.active_artwork.is_some();
+        let viewer_zoomed = self.state.viewer.scale > 1.0;
         ctx.input_mut(|i| {
-            if !i.modifiers.ctrl && !i.modifiers.command {
+            let ctrl = i.modifiers.ctrl || i.modifiers.command;
+            if viewer_active && (ctrl || viewer_zoomed) {
+                zoom_scroll_y = if i.raw_scroll_delta.y.abs() > 0.01 {
+                    i.raw_scroll_delta.y
+                } else {
+                    i.smooth_scroll_delta.y
+                };
+                i.raw_scroll_delta = Vec2::ZERO;
+                i.smooth_scroll_delta = Vec2::ZERO;
+            } else {
                 i.smooth_scroll_delta.y *= 2.8;
-            }
-            if allow_arrow_scroll {
-                if i.key_down(egui::Key::ArrowDown) {
-                    i.smooth_scroll_delta.y -= 32.0;
-                }
-                if i.key_down(egui::Key::ArrowUp) {
-                    i.smooth_scroll_delta.y += 32.0;
+                if allow_arrow_scroll {
+                    if i.key_down(egui::Key::ArrowDown) {
+                        i.smooth_scroll_delta.y -= 32.0;
+                    }
+                    if i.key_down(egui::Key::ArrowUp) {
+                        i.smooth_scroll_delta.y += 32.0;
+                    }
                 }
             }
         });
+        self.state.viewer.zoom_scroll_delta_y = zoom_scroll_y;
 
         // Auto-paginate filtered feeds if fewer than 24 items remain visible
         if !self.state.raw_artworks.is_empty()

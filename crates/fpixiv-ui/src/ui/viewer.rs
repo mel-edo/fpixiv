@@ -205,10 +205,27 @@ pub fn render_viewer(
                             }
 
                             let is_orig = state.viewer.quality == SizeTier::Original;
+                            let orig_ready = is_orig
+                                && textures.is_cached_in_vram(
+                                    art.id,
+                                    state.viewer.current_page as u32,
+                                    SizeTier::Original,
+                                );
+                            let orig_loading = is_orig && !orig_ready;
+                            if orig_loading {
+                                ctx.request_repaint();
+                            }
+                            let qual_label = if !is_orig {
+                                "Large (O)"
+                            } else if orig_loading {
+                                "Original..."
+                            } else {
+                                "Original"
+                            };
                             if ui
                                 .add(
                                     egui::Button::new(
-                                        RichText::new(if is_orig { "Original" } else { "Large (O)" })
+                                        RichText::new(qual_label)
                                             .size(12.0)
                                             .color(if is_orig { AMBER_300 } else { TEXT_PRIMARY }),
                                     )
@@ -544,12 +561,11 @@ fn render_single_or_hstrip_stage(
     textures: &mut TextureManager,
     art: &Artwork,
 ) {
-    // Cursor-anchored Ctrl+Scroll zoom (or normal wheel when zoomed > 1x)
-    let scroll_delta = ctx.input(|i| i.raw_scroll_delta.y);
-    let ctrl_down = ctx.input(|i| i.modifiers.ctrl || i.modifiers.command);
-    if stage_resp.hovered() && scroll_delta.abs() > 0.1 && (ctrl_down || state.viewer.scale > 1.0) {
+    // Cursor-anchored Ctrl+Scroll zoom (or normal wheel when zoomed > 1x), isolated from outer ScrollArea
+    let scroll_delta = state.viewer.zoom_scroll_delta_y;
+    if stage_resp.hovered() && scroll_delta.abs() > 0.1 {
         let prev_scale = state.viewer.scale;
-        let factor = if scroll_delta > 0.0 { 1.15 } else { 1.0 / 1.15 };
+        let factor = (1.0 + scroll_delta * 0.004).clamp(0.75, 1.35);
         let next_scale = (prev_scale * factor).clamp(1.0, 8.0);
         if (next_scale - 1.0).abs() < 0.01 {
             state.viewer.scale = 1.0;
@@ -917,18 +933,27 @@ fn draw_progressive_image(
             Color32::from_rgba_unmultiplied(255, 255, 255, a),
         );
     } else {
-        // Show medium preview while hi-res loads
-        let med_url = if !urls.medium.is_empty() {
-            &urls.medium
+        // Never dim the current image while upgrading to Original; keep Large (or Medium) at full opacity.
+        let fallback = if tier == SizeTier::Original && !urls.large.is_empty() {
+            textures.get_or_request(ctx, art.id, page as u32, SizeTier::Large, &urls.large)
         } else {
-            &urls.square_medium
+            None
         };
-        if let Some((tex_id, _, _)) = textures.get_or_request(ctx, art.id, page as u32, SizeTier::Medium, med_url) {
+        let fallback = fallback.or_else(|| {
+            let med_url = if !urls.medium.is_empty() {
+                &urls.medium
+            } else {
+                &urls.square_medium
+            };
+            textures.get_or_request(ctx, art.id, page as u32, SizeTier::Medium, med_url)
+        });
+
+        if let Some((tex_id, _, _)) = fallback {
             painter.image(
                 tex_id,
                 rect,
                 Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                Color32::from_rgba_unmultiplied(255, 255, 255, (200.0 * alpha) as u8),
+                Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8),
             );
         } else {
             painter.rect(rect, Rounding::same(6.0), BG_SURFACE, Stroke::new(1.0, BORDER));
