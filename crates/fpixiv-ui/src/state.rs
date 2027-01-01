@@ -260,7 +260,7 @@ impl Default for ViewerState {
             closing_start: None,
             current_page: 0,
             view_mode: ViewMode::Single,
-            quality: SizeTier::Original,
+            quality: SizeTier::Large,
             show_metadata: true,
             show_comments: false,
             history_stack: Vec::new(),

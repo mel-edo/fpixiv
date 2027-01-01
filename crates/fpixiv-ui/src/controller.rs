@@ -500,7 +500,7 @@ impl Controller {
         state.viewer.open_source_rect = source_rect;
         state.viewer.open_anim_start = source_rect.map(|_| Instant::now());
         state.viewer.current_page = page;
-        state.viewer.quality = SizeTier::Original;
+        state.viewer.quality = SizeTier::Large;
         state.viewer.show_comments = false;
         state.viewer.scale = 1.0;
         state.viewer.pan = egui::Vec2::ZERO;
@@ -555,7 +555,7 @@ impl Controller {
         state.viewer.open_source_rect = None;
         state.viewer.open_anim_start = None;
         state.viewer.current_page = 0;
-        state.viewer.quality = SizeTier::Original;
+        state.viewer.quality = SizeTier::Large;
         state.viewer.show_comments = false;
         state.viewer.scale = 1.0;
         state.viewer.pan = egui::Vec2::ZERO;
