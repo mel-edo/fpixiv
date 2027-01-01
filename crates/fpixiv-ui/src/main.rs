@@ -272,8 +272,41 @@ impl eframe::App for FpixivApp {
                         });
                 }
 
+                if let Some(deadline) = self.state.feed_predecoding_until {
+                    let check_n = self.state.filtered_artworks.len().min(12);
+                    let mut all_ready = true;
+                    for art in self.state.filtered_artworks.iter().take(check_n) {
+                        if let Some(p0) = art.pages.first() {
+                            let url = if !p0.medium.is_empty() {
+                                &p0.medium
+                            } else {
+                                &p0.square_medium
+                            };
+                            if self
+                                .textures
+                                .get_or_request(
+                                    ctx,
+                                    art.id,
+                                    0,
+                                    fpixiv_core::models::SizeTier::Medium,
+                                    url,
+                                )
+                                .is_none()
+                            {
+                                all_ready = false;
+                            }
+                        }
+                    }
+                    if all_ready || Instant::now() >= deadline {
+                        self.state.feed_predecoding_until = None;
+                        self.state.crossfade_alpha = 0.0;
+                        self.state.crossfade_start = Some(Instant::now());
+                    }
+                }
+
                 if self.state.feed_force_refreshing
-                    || (self.state.feed_loading && self.state.filtered_artworks.is_empty())
+                    || self.state.feed_loading
+                    || self.state.feed_predecoding_until.is_some()
                 {
                     let elapsed = self
                         .state
@@ -281,7 +314,11 @@ impl eframe::App for FpixivApp {
                         .map(|t| t.elapsed().as_secs_f32())
                         .unwrap_or(0.0);
                     let expand_t = ((elapsed - 0.34) / 0.45).clamp(0.0, 1.0);
-                    let pct = (1.0 - 0.88 * (-elapsed * 1.4).exp()).clamp(0.12, 0.92);
+                    let pct = if self.state.feed_predecoding_until.is_some() {
+                        0.96
+                    } else {
+                        (1.0 - 0.88 * (-elapsed * 1.4).exp()).clamp(0.12, 0.92)
+                    };
                     ui.centered_and_justified(|ui| {
                         let center = ui.max_rect().center();
                         render_fpx_brand_loader(ui, center, expand_t, pct, 1.0);
@@ -322,11 +359,6 @@ impl eframe::App for FpixivApp {
                     });
                 } else {
                     let artworks = self.state.filtered_artworks.clone();
-                    let grid_alpha = if self.state.feed_loading {
-                        0.28
-                    } else {
-                        self.state.crossfade_alpha
-                    };
                     if let Some(act) = render_masonry_grid(
                         ui,
                         ctx,
@@ -334,27 +366,12 @@ impl eframe::App for FpixivApp {
                         self.state.ui_zoom,
                         250.0,
                         self.state.feed_loading_more && self.state.next_offset.is_some(),
-                        grid_alpha,
+                        self.state.crossfade_alpha,
                         &mut self.textures,
                         &self.ctrl,
                         &mut self.main_grid,
                     ) {
-                        if !self.state.feed_loading {
-                            handle_grid_action(act, &mut self.state, &self.ctrl);
-                        }
-                    }
-
-                    if self.state.feed_loading {
-                        let elapsed = self
-                            .state
-                            .feed_load_started
-                            .map(|t| t.elapsed().as_secs_f32())
-                            .unwrap_or(0.0);
-                        let expand_t = ((elapsed - 0.34) / 0.45).clamp(0.0, 1.0);
-                        let pct = (1.0 - 0.88 * (-elapsed * 1.4).exp()).clamp(0.12, 0.92);
-                        let center = ui.max_rect().center();
-                        render_fpx_brand_loader(ui, center, expand_t, pct, 1.0);
-                        ctx.request_repaint();
+                        handle_grid_action(act, &mut self.state, &self.ctrl);
                     }
                 }
             });
@@ -386,7 +403,27 @@ impl eframe::App for FpixivApp {
                             .show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.label(RichText::new(err).size(12.0).color(Color32::WHITE));
-                                    if ui.small_button("×").clicked() {
+                                    let (x_rect, x_resp) =
+                                        ui.allocate_exact_size(Vec2::splat(20.0), egui::Sense::click());
+                                    ui.painter().circle_filled(
+                                        x_rect.center(),
+                                        10.0,
+                                        if x_resp.hovered() {
+                                            Color32::from_rgba_unmultiplied(255, 255, 255, 45)
+                                        } else {
+                                            Color32::from_rgba_unmultiplied(255, 255, 255, 20)
+                                        },
+                                    );
+                                    ui::icons::paint_close_x(
+                                        ui.painter(),
+                                        x_rect.center(),
+                                        3.5,
+                                        Color32::WHITE,
+                                    );
+                                    if x_resp.hovered() {
+                                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    }
+                                    if x_resp.clicked() {
                                         self.state.query_error = None;
                                     }
                                 });

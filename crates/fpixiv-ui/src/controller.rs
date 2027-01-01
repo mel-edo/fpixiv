@@ -488,6 +488,7 @@ impl Controller {
         }
 
         let illust_id = artwork.id;
+        state.viewer.queue.retain(|a| a.id != illust_id);
         state.viewer.open_seq = state.viewer.open_seq.wrapping_add(1);
         state.viewer.closing_start = None;
         state.viewer.open_source_rect = source_rect;
@@ -929,6 +930,7 @@ impl Controller {
                     if req_id != state.active_feed_req_id {
                         continue;
                     }
+                    let was_force = state.feed_force_refreshing;
                     state.feed_loading = false;
                     state.feed_force_refreshing = false;
                     state.initial_images_ready = true;
@@ -945,6 +947,10 @@ impl Controller {
                             }
                             state.raw_artworks = page.items;
                             state.recompute_filtered();
+                            if was_force && !state.filtered_artworks.is_empty() {
+                                state.feed_predecoding_until =
+                                    Some(Instant::now() + std::time::Duration::from_millis(1200));
+                            }
                             state.crossfade_alpha = 0.0;
                             state.crossfade_start = Some(Instant::now());
                             self.warm_top_thumbnails(&state.raw_artworks);

@@ -10,7 +10,8 @@ use crate::theme::{
 };
 use crate::ui::grid::{render_masonry_grid_inline, GridAction, GridRuntime};
 use crate::ui::icons::{
-    paint_chevron_left, paint_chevron_right, paint_download, paint_download_all, paint_heart,
+    paint_chevron_left, paint_chevron_right, paint_close_x, paint_download, paint_download_all,
+    paint_heart,
 };
 
 pub fn render_viewer(
@@ -537,7 +538,26 @@ pub fn render_viewer(
                                         if let Some(f) = folder {
                                             ui.label(RichText::new(f).monospace().size(11.0).color(TEXT_PRIMARY));
                                         }
-                                        if ui.small_button("×").clicked() {
+                                        let (x_rect, x_resp) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
+                                        ui.painter().circle_filled(
+                                            x_rect.center(),
+                                            10.0,
+                                            if x_resp.hovered() {
+                                                Color32::from_rgba_unmultiplied(255, 255, 255, 35)
+                                            } else {
+                                                Color32::from_rgba_unmultiplied(255, 255, 255, 16)
+                                            },
+                                        );
+                                        paint_close_x(
+                                            ui.painter(),
+                                            x_rect.center(),
+                                            3.5,
+                                            if x_resp.hovered() { Color32::WHITE } else { TEXT_SECONDARY },
+                                        );
+                                        if x_resp.hovered() {
+                                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                                        }
+                                        if x_resp.clicked() {
                                             state.viewer.toast = None;
                                         }
                                     });
@@ -712,8 +732,9 @@ fn render_single_or_hstrip_stage(
                 }
             }
 
+            let stage_painter = ui.painter().with_clip_rect(stage_rect);
             draw_progressive_image(
-                ui.painter(),
+                &stage_painter,
                 ctx,
                 textures,
                 art,
