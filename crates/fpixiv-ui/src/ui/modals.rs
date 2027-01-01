@@ -27,14 +27,23 @@ pub fn render_up_next_queue(
     let anim_t = ctx.animate_bool_with_time(area_id.with("anim"), prev_hovered, 0.22);
     let ease = 1.0 - (1.0 - anim_t).powi(3);
 
-    let thumb = 46.0f32;
-    let gap = 6.0f32;
     let count = state.viewer.queue.len();
-    let collapsed_n = count.min(2) as f32;
-    let expanded_n = count.min(6) as f32;
-    let collapsed_w = (collapsed_n * thumb + (collapsed_n - 1.0).max(0.0) * gap).max(116.0);
-    let expanded_w = (expanded_n * thumb + (expanded_n - 1.0).max(0.0) * gap).max(collapsed_w);
-    let strip_w = collapsed_w + (expanded_w - collapsed_w) * ease;
+    let thumb = 40.0 + (64.0 - 40.0) * ease;
+    let gap = 6.0 + 2.0 * ease;
+
+    let collapsed_cols = count.min(2) as f32;
+    let expanded_cols = count.min(3).max(2) as f32;
+    let collapsed_w = (collapsed_cols * 40.0 + (collapsed_cols - 1.0).max(0.0) * 6.0).max(116.0);
+    let expanded_w = (expanded_cols * 64.0 + (expanded_cols - 1.0).max(0.0) * 8.0).max(140.0);
+    let box_w = collapsed_w + (expanded_w - collapsed_w) * ease;
+
+    let expanded_rows = ((count as f32 / 3.0).ceil()).clamp(1.0, 2.0);
+    let collapsed_h = 40.0f32;
+    let expanded_h = expanded_rows * 64.0 + (expanded_rows - 1.0) * 8.0;
+    let box_h = collapsed_h + (expanded_h - collapsed_h) * ease;
+
+    let cols_now = if ease < 0.35 { 2 } else { 3 };
+    let visible_limit = if ease < 0.05 { 2 } else { count };
 
     let area_resp = egui::Area::new(area_id)
         .order(egui::Order::Foreground)
@@ -52,15 +61,16 @@ pub fn render_up_next_queue(
                     color: Color32::from_rgba_unmultiplied(0, 0, 0, 150),
                 })
                 .show(ui, |ui| {
-                    ui.set_width(strip_w);
-                    ui.set_max_width(strip_w);
+                    ui.set_width(box_w);
+                    ui.set_max_width(box_w);
 
                     let mut open_idx = None;
                     let mut remove_idx = None;
 
-                    egui::ScrollArea::horizontal()
+                    egui::ScrollArea::vertical()
                         .id_salt("up_next_thumb_scroll")
-                        .max_width(strip_w)
+                        .max_width(box_w)
+                        .max_height(box_h)
                         .scroll_bar_visibility(
                             if prev_hovered && count > 6 {
                                 egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded
@@ -69,90 +79,98 @@ pub fn render_up_next_queue(
                             },
                         )
                         .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = gap;
-                                for (idx, art) in state.viewer.queue.iter().enumerate() {
-                                    let (rect, resp) = ui.allocate_exact_size(
-                                        Vec2::new(thumb, thumb),
-                                        Sense::click(),
-                                    );
-                                    ui.painter().rect(
-                                        rect,
-                                        Rounding::same(6.0),
-                                        BG_BASE,
-                                        Stroke::new(1.0, BORDER),
-                                    );
-                                    if let Some(p0) = art.pages.first() {
-                                        let url = if !p0.square_medium.is_empty() {
-                                            &p0.square_medium
-                                        } else {
-                                            &p0.medium
-                                        };
-                                        if let Some((tex_id, _, fade)) = textures.get_or_request(
-                                            ctx,
-                                            art.id,
-                                            0,
-                                            SizeTier::SquareMedium,
-                                            url,
-                                        ) {
-                                            ui.painter().image(
-                                                tex_id,
-                                                rect.shrink(1.0),
-                                                Rect::from_min_max(
-                                                    Pos2::ZERO,
-                                                    Pos2::new(1.0, 1.0),
-                                                ),
-                                                Color32::from_rgba_unmultiplied(
-                                                    255,
-                                                    255,
-                                                    255,
-                                                    (fade * 255.0).round() as u8,
-                                                ),
-                                            );
-                                        }
-                                    }
-
-                                    let thumb_hovered =
-                                        resp.hovered() || ui.rect_contains_pointer(rect);
-                                    if thumb_hovered {
-                                        let rm_center =
-                                            Pos2::new(rect.max.x - 8.0, rect.min.y + 8.0);
-                                        let rm_rect = Rect::from_center_size(
-                                            rm_center,
-                                            Vec2::splat(16.0),
-                                        );
-                                        let rm_resp = ui.interact(
-                                            rm_rect,
-                                            ui.id().with(("queue_rm", art.id)),
+                            ui.set_width(box_w);
+                            for row_start in (0..visible_limit).step_by(cols_now) {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = gap;
+                                    let row_end = (row_start + cols_now).min(visible_limit);
+                                    for idx in row_start..row_end {
+                                        let art = &state.viewer.queue[idx];
+                                        let (rect, resp) = ui.allocate_exact_size(
+                                            Vec2::new(thumb, thumb),
                                             Sense::click(),
                                         );
-                                        ui.painter().circle_filled(
-                                            rm_center,
-                                            7.5,
-                                            if rm_resp.hovered() {
-                                                ROSE_500
+                                        ui.painter().rect(
+                                            rect,
+                                            Rounding::same(6.0),
+                                            BG_BASE,
+                                            Stroke::new(1.0, BORDER),
+                                        );
+                                        if let Some(p0) = art.pages.first() {
+                                            let url = if !p0.square_medium.is_empty() {
+                                                &p0.square_medium
                                             } else {
-                                                Color32::from_rgba_unmultiplied(10, 10, 10, 220)
-                                            },
-                                        );
-                                        paint_close_x(
-                                            ui.painter(),
-                                            rm_center,
-                                            3.0,
-                                            Color32::WHITE,
-                                        );
-                                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                                        if rm_resp.clicked() {
-                                            remove_idx = Some(idx);
+                                                &p0.medium
+                                            };
+                                            if let Some((tex_id, _, fade)) = textures.get_or_request(
+                                                ctx,
+                                                art.id,
+                                                0,
+                                                SizeTier::SquareMedium,
+                                                url,
+                                            ) {
+                                                ui.painter().image(
+                                                    tex_id,
+                                                    rect.shrink(1.0),
+                                                    Rect::from_min_max(
+                                                        Pos2::ZERO,
+                                                        Pos2::new(1.0, 1.0),
+                                                    ),
+                                                    Color32::from_rgba_unmultiplied(
+                                                        255,
+                                                        255,
+                                                        255,
+                                                        (fade * 255.0).round() as u8,
+                                                    ),
+                                                );
+                                            }
+                                        }
+
+                                        let thumb_hovered =
+                                            resp.hovered() || ui.rect_contains_pointer(rect);
+                                        if thumb_hovered {
+                                            let rm_center =
+                                                Pos2::new(rect.max.x - 9.0, rect.min.y + 9.0);
+                                            let rm_rect = Rect::from_center_size(
+                                                rm_center,
+                                                Vec2::splat(16.0),
+                                            );
+                                            let rm_resp = ui.interact(
+                                                rm_rect,
+                                                ui.id().with(("queue_rm", art.id)),
+                                                Sense::click(),
+                                            );
+                                            ui.painter().circle_filled(
+                                                rm_center,
+                                                7.5,
+                                                if rm_resp.hovered() {
+                                                    ROSE_500
+                                                } else {
+                                                    Color32::from_rgba_unmultiplied(10, 10, 10, 220)
+                                                },
+                                            );
+                                            paint_close_x(
+                                                ui.painter(),
+                                                rm_center,
+                                                3.0,
+                                                Color32::WHITE,
+                                            );
+                                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                                            if rm_resp.clicked() {
+                                                remove_idx = Some(idx);
+                                            } else if resp.clicked() {
+                                                open_idx = Some(idx);
+                                            }
                                         } else if resp.clicked() {
                                             open_idx = Some(idx);
                                         }
-                                    } else if resp.clicked() {
-                                        open_idx = Some(idx);
+                                        resp.on_hover_text(&art.title);
                                     }
-                                    resp.on_hover_text(&art.title);
+                                });
+                                if row_start + cols_now < visible_limit {
+                                    ui.add_space(gap);
                                 }
-                            });
+                            }
                         });
 
                     if let Some(i) = remove_idx {

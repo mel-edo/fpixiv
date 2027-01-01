@@ -977,11 +977,12 @@ fn draw_progressive_image(
         _ => &urls.medium,
     };
 
-    if let Some((tex_id, _, fade)) = textures.get_or_request(ctx, art.id, page as u32, tier, target_url) {
+    if let Some((tex_id, tex_size, fade)) = textures.get_or_request(ctx, art.id, page as u32, tier, target_url) {
         let a = ((fade * alpha) * 255.0).round() as u8;
+        let contained = contain_rect(rect, tex_size);
         painter.image(
             tex_id,
-            rect,
+            contained,
             Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
             Color32::from_rgba_unmultiplied(255, 255, 255, a),
         );
@@ -1001,10 +1002,11 @@ fn draw_progressive_image(
             textures.get_or_request(ctx, art.id, page as u32, SizeTier::Medium, med_url)
         });
 
-        if let Some((tex_id, _, _)) = fallback {
+        if let Some((tex_id, tex_size, _)) = fallback {
+            let contained = contain_rect(rect, tex_size);
             painter.image(
                 tex_id,
-                rect,
+                contained,
                 Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
                 Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * alpha) as u8),
             );
@@ -1012,6 +1014,26 @@ fn draw_progressive_image(
             painter.rect(rect, Rounding::same(6.0), BG_SURFACE, Stroke::new(1.0, BORDER));
         }
     }
+}
+
+/// Computes an `object-fit: contain` rect inside `bounds` using the actual texture dimensions,
+/// preventing squishing or stretching when multi-page artworks have mixed aspect ratios.
+fn contain_rect(bounds: Rect, tex_size: [usize; 2]) -> Rect {
+    let tw = tex_size[0].max(1) as f32;
+    let th = tex_size[1].max(1) as f32;
+    let tex_aspect = tw / th;
+    let bw = bounds.width().max(1.0);
+    let bh = bounds.height().max(1.0);
+    let box_aspect = bw / bh;
+    if (tex_aspect - box_aspect).abs() < 0.005 {
+        return bounds;
+    }
+    let (w, h) = if tex_aspect > box_aspect {
+        (bw, bw / tex_aspect)
+    } else {
+        (bh * tex_aspect, bh)
+    };
+    Rect::from_center_size(bounds.center(), Vec2::new(w, h))
 }
 
 fn render_metadata_sidebar(
