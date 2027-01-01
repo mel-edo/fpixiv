@@ -214,7 +214,8 @@ pub fn render_tag_builder(
                 state.ac_open = false;
                 state.ac_idx = -1;
                 state.query_error = None;
-                state.query_focus_requested = true;
+                state.query_focused = false;
+                resp.surrender_focus();
                 if state.feed_mode == FeedMode::Search || !state.last_submitted_query.is_empty() {
                     state.last_submitted_query.clear();
                     ctrl.load_feed(state, Some(FeedMode::Recommended), false, false);
