@@ -269,15 +269,17 @@ impl eframe::App for FpixivApp {
                     ui.centered_and_justified(|ui| {
                         ui.vertical_centered(|ui| {
                             ui.add_space(ui.available_height() * 0.35);
-                            let msg = if self.state.feed_mode == FeedMode::History {
-                                "No view history yet."
-                            } else if self.state.auth_status.has_refresh_token {
-                                "No artworks match your current feed or filter."
-                            } else {
+                            let is_authed = self.state.auth_status.has_refresh_token
+                                || self.state.auth_status.is_authenticated;
+                            let msg = if !is_authed {
                                 "Connect your Pixiv OAuth refresh token to start browsing."
+                            } else if self.state.feed_mode == FeedMode::History {
+                                "No view history yet."
+                            } else {
+                                "No artworks match your current feed or filter."
                             };
                             ui.label(RichText::new(msg).size(14.0).color(theme::TEXT_SECONDARY));
-                            if !self.state.auth_status.has_refresh_token {
+                            if !is_authed {
                                 ui.add_space(10.0);
                                 if ui
                                     .add(

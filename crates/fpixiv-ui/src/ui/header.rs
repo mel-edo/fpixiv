@@ -143,7 +143,7 @@ pub fn render_header(
                     ctrl.load_feed(state, Some(FeedMode::Bookmarks), false, false);
                 }
             }
-            FeedMode::History => {
+            FeedMode::History if state.auth_status.has_refresh_token || state.auth_status.is_authenticated => {
                 let mut current = state.history_range;
                 egui::ComboBox::from_id_salt("history_range_combo")
                     .selected_text(current.label())

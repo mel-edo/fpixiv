@@ -163,6 +163,14 @@ impl Controller {
         state.feed_error = None;
 
         if target_mode == FeedMode::History {
+            if !state.auth_status.has_refresh_token && !state.auth_status.is_authenticated {
+                state.raw_artworks.clear();
+                state.filtered_artworks.clear();
+                state.next_offset = None;
+                state.feed_loading = false;
+                state.feed_force_refreshing = false;
+                return;
+            }
             state.raw_artworks = state.filtered_history();
             state.next_offset = None;
             state.feed_loading = false;
@@ -882,7 +890,12 @@ impl Controller {
                     if (status.has_refresh_token || status.is_authenticated)
                         && (!was_authed || (state.raw_artworks.is_empty() && !state.feed_loading))
                     {
-                        self.load_feed(state, Some(FeedMode::Recommended), false, false);
+                        let mode = if state.feed_mode == FeedMode::History {
+                            FeedMode::History
+                        } else {
+                            FeedMode::Recommended
+                        };
+                        self.load_feed(state, Some(mode), false, false);
                     }
                 }
                 AppEvent::AuthError(err) => {
