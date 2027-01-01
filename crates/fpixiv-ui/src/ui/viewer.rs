@@ -1,0 +1,852 @@
+use egui::{Align2, Color32, Pos2, Rect, RichText, Rounding, Sense, Stroke, Vec2};
+use fpixiv_core::models::{Artwork, SizeTier};
+
+use crate::controller::{pick_next_related_seed, Controller};
+use crate::state::{FeedMode, UiState, ViewMode};
+use crate::textures::TextureManager;
+use crate::theme::{
+    AMBER_300, AMBER_500, BG_BASE, BG_ELEVATED, BG_SURFACE, BORDER, BORDER_LIGHT, EMERALD_400,
+    ROSE_500, SKY_400, SKY_500, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+};
+use crate::ui::grid::{render_masonry_grid_inline, GridAction, GridRuntime};
+
+pub fn render_viewer(
+    ctx: &egui::Context,
+    state: &mut UiState,
+    ctrl: &Controller,
+    textures: &mut TextureManager,
+    related_grid: &mut GridRuntime,
+) {
+    let Some(art) = state.viewer.active_artwork.clone() else {
+        return;
+    };
+
+    ctrl.sync_viewer_prefetch(state);
+
+    // Handle closing fade-out
+    let mut overlay_alpha = 1.0f32;
+    if let Some(closing_at) = state.viewer.closing_start {
+        let t = closing_at.elapsed().as_secs_f32() / 0.19;
+        if t >= 1.0 {
+            ctrl.finish_close_viewer(state);
+            return;
+        }
+        overlay_alpha = 1.0 - t;
+        ctx.request_repaint();
+    }
+
+    // Keyboard shortcuts inside viewer
+    if !state.auth_open && !state.settings_open && !state.query_focused {
+        let mut go_prev = false;
+        let mut go_next = false;
+        let mut go_back = false;
+        let mut toggle_zoom = false;
+        let mut toggle_quality = false;
+        let mut toggle_bm = false;
+        let mut toggle_comments = false;
+        let mut esc_pressed = false;
+
+        ctx.input(|i| {
+            if i.modifiers.alt && i.key_pressed(egui::Key::ArrowLeft) {
+                go_back = true;
+            } else if i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::A) {
+                go_prev = true;
+            } else if i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::D) {
+                go_next = true;
+            }
+            if i.key_pressed(egui::Key::Space) {
+                toggle_zoom = true;
+            }
+            if i.key_pressed(egui::Key::O) {
+                toggle_quality = true;
+            }
+            if i.key_pressed(egui::Key::B) {
+                toggle_bm = true;
+            }
+            if i.key_pressed(egui::Key::C) {
+                toggle_comments = true;
+            }
+            if i.key_pressed(egui::Key::Escape) {
+                esc_pressed = true;
+            }
+            if i.pointer.button_released(egui::PointerButton::Extra1) {
+                go_back = true;
+            }
+        });
+
+        if go_back {
+            ctrl.go_back_artwork(state);
+        }
+        if esc_pressed {
+            if state.viewer.scale > 1.0 || state.viewer.pan != Vec2::ZERO {
+                state.viewer.scale = 1.0;
+                state.viewer.pan = Vec2::ZERO;
+            } else {
+                ctrl.close_viewer(state);
+            }
+        }
+        if toggle_zoom {
+            if state.viewer.scale > 1.05 {
+                state.viewer.scale = 1.0;
+                state.viewer.pan = Vec2::ZERO;
+            } else {
+                state.viewer.scale = 2.0;
+                state.viewer.pan = Vec2::ZERO;
+            }
+        }
+        if toggle_quality {
+            state.viewer.quality = match state.viewer.quality {
+                SizeTier::Large => SizeTier::Original,
+                _ => SizeTier::Large,
+            };
+        }
+        if toggle_bm {
+            ctrl.toggle_bookmark(state, &art);
+        }
+        if toggle_comments {
+            state.viewer.show_comments = !state.viewer.show_comments;
+            if state.viewer.show_comments {
+                if let Some(ref c) = state.viewer.comments {
+                    if c.items.is_empty() && !c.loading {
+                        ctrl.load_comments(state, false);
+                    }
+                }
+            }
+        }
+        if go_prev {
+            viewer_prev(state, ctrl, &art);
+        }
+        if go_next {
+            viewer_next(state, ctrl, &art);
+        }
+    }
+
+    let screen = ctx.screen_rect();
+    egui::Area::new(egui::Id::new("fullscreen_viewer_overlay"))
+        .order(egui::Order::Middle)
+        .fixed_pos(screen.min)
+        .show(ctx, |ui| {
+            ui.set_min_size(screen.size());
+            ui.set_max_size(screen.size());
+            ui.multiply_opacity(overlay_alpha);
+
+            // Backdrop
+            ui.painter().rect_filled(
+                screen,
+                Rounding::ZERO,
+                Color32::from_rgba_unmultiplied(0, 0, 0, 224),
+            );
+
+            // Top Toolbar (render right-side buttons first so long titles never clip them)
+            egui::Frame::none()
+                .fill(Color32::from_rgba_unmultiplied(10, 10, 10, 240))
+                .stroke(Stroke::new(1.0, BORDER))
+                .inner_margin(egui::Margin::symmetric(14.0, 8.0))
+                .show(ui, |ui| {
+                    ui.set_width(screen.width() - 28.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Esc").clicked() {
+                            ctrl.close_viewer(state);
+                        }
+                        if !state.viewer.history_stack.is_empty()
+                            && ui.button("← History").on_hover_text("Alt+Left").clicked()
+                        {
+                            ctrl.go_back_artwork(state);
+                        }
+
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .button(if state.viewer.show_metadata { "Info ✓" } else { "Info" })
+                                .clicked()
+                            {
+                                state.viewer.show_metadata = !state.viewer.show_metadata;
+                            }
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new("Comments").size(12.0).color(if state.viewer.show_comments {
+                                            SKY_400
+                                        } else {
+                                            TEXT_PRIMARY
+                                        }),
+                                    )
+                                    .fill(BG_SURFACE)
+                                    .stroke(Stroke::new(
+                                        1.0,
+                                        if state.viewer.show_comments { SKY_500 } else { BORDER_LIGHT },
+                                    )),
+                                )
+                                .clicked()
+                            {
+                                state.viewer.show_comments = !state.viewer.show_comments;
+                                if state.viewer.show_comments {
+                                    if let Some(ref c) = state.viewer.comments {
+                                        if c.items.is_empty() && !c.loading {
+                                            ctrl.load_comments(state, false);
+                                        }
+                                    }
+                                }
+                            }
+
+                            let is_orig = state.viewer.quality == SizeTier::Original;
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new(if is_orig { "Original" } else { "Large (O)" })
+                                            .size(12.0)
+                                            .color(if is_orig { AMBER_300 } else { TEXT_PRIMARY }),
+                                    )
+                                    .fill(if is_orig {
+                                        Color32::from_rgba_unmultiplied(245, 158, 11, 35)
+                                    } else {
+                                        BG_SURFACE
+                                    })
+                                    .stroke(Stroke::new(1.0, if is_orig { AMBER_500 } else { BORDER_LIGHT })),
+                                )
+                                .clicked()
+                            {
+                                state.viewer.quality = if is_orig {
+                                    SizeTier::Large
+                                } else {
+                                    SizeTier::Original
+                                };
+                            }
+
+                            if art.page_count > 1 {
+                                if ui
+                                    .button(if state.viewer.view_mode == ViewMode::Single {
+                                        "Strip Mode"
+                                    } else {
+                                        "Single Page"
+                                    })
+                                    .clicked()
+                                {
+                                    state.viewer.view_mode = match state.viewer.view_mode {
+                                        ViewMode::Single => ViewMode::Strip,
+                                        ViewMode::Strip => ViewMode::Single,
+                                    };
+                                }
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} / {}",
+                                        state.viewer.current_page + 1,
+                                        art.page_count
+                                    ))
+                                    .monospace()
+                                    .size(12.0)
+                                    .color(TEXT_PRIMARY),
+                                );
+                            }
+
+                            // Truncated Title & Artist in remaining left space
+                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(format!("{}  by {}", art.title, art.user_name))
+                                            .strong()
+                                            .size(13.0)
+                                            .color(Color32::WHITE),
+                                    )
+                                    .truncate(),
+                                );
+                            });
+                        });
+                    });
+                });
+
+            // Body: Stage + Metadata Sidebar + Comments Drawer
+            ui.horizontal_top(|ui| {
+                let mut stage_w = ui.available_width();
+                if state.viewer.show_metadata {
+                    stage_w -= 280.0;
+                }
+                if state.viewer.show_comments {
+                    stage_w -= 300.0;
+                }
+                stage_w = stage_w.max(300.0);
+                let body_h = ui.available_height();
+
+                // Main Scrollable Stage + Inline Related Artworks
+                ui.allocate_ui(Vec2::new(stage_w, body_h), |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt(("viewer_scroll", art.id))
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            let stage_h = if state.viewer.scale > 1.0 {
+                                (body_h - 12.0).max(320.0)
+                            } else {
+                                (body_h - 100.0).max(320.0)
+                            };
+                            let stage_rect = ui.allocate_exact_size(Vec2::new(stage_w, stage_h), Sense::click_and_drag());
+
+                            if state.viewer.view_mode == ViewMode::Single {
+                                render_single_or_hstrip_stage(
+                                    ui,
+                                    ctx,
+                                    stage_rect.0,
+                                    stage_rect.1,
+                                    state,
+                                    ctrl,
+                                    textures,
+                                    &art,
+                                );
+                            } else {
+                                // Vertical Strip Mode
+                                for (idx, page_urls) in art.pages.iter().enumerate() {
+                                    let ratio = art.width.max(1) as f32 / art.height.max(1) as f32;
+                                    let max_w = (stage_w - 48.0).min(880.0);
+                                    let h = (max_w / ratio).min(body_h * 1.4);
+                                    let (r, _) = ui.allocate_exact_size(Vec2::new(stage_w, h), Sense::hover());
+                                    let box_rect = Rect::from_center_size(r.center(), Vec2::new(max_w, h));
+                                    draw_progressive_image(
+                                        ui.painter(),
+                                        ctx,
+                                        textures,
+                                        &art,
+                                        idx,
+                                        page_urls,
+                                        state.viewer.quality,
+                                        box_rect,
+                                        1.0,
+                                    );
+                                    ui.add_space(12.0);
+                                }
+                            }
+
+                            // Inline Related Artworks below stage
+                            ui.add_space(16.0);
+                            ui.separator();
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                ui.add_space(16.0);
+                                ui.label(
+                                    RichText::new("Related Artworks")
+                                        .strong()
+                                        .size(14.0)
+                                        .color(TEXT_PRIMARY),
+                                );
+                            });
+
+                            let rel_items = state
+                                .viewer
+                                .related
+                                .as_ref()
+                                .map(|r| r.items.clone())
+                                .unwrap_or_default();
+                            let rel_loading = state
+                                .viewer
+                                .related
+                                .as_ref()
+                                .is_some_and(|r| r.loading);
+                            let rel_exhausted = state
+                                .viewer
+                                .related
+                                .as_ref()
+                                .is_some_and(|r| r.exhausted);
+
+                            if !rel_items.is_empty() {
+                                if let Some(act) = render_masonry_grid_inline(
+                                    ui,
+                                    ctx,
+                                    &rel_items,
+                                    state.ui_zoom,
+                                    210.0,
+                                    rel_loading,
+                                    1.0,
+                                    textures,
+                                    ctrl,
+                                    related_grid,
+                                ) {
+                                    match act {
+                                        GridAction::Select(rel_art, r) => {
+                                            ctrl.open_artwork(state, rel_art, 0, true, Some(r));
+                                        }
+                                        GridAction::Enqueue(rel_art) => {
+                                            ctrl.enqueue_artwork(state, rel_art);
+                                        }
+                                        GridAction::ToggleBookmark(rel_art) => {
+                                            ctrl.toggle_bookmark(state, &rel_art);
+                                        }
+                                        GridAction::LoadMore => {
+                                            load_more_related(state, ctrl);
+                                        }
+                                    }
+                                }
+                            } else if rel_loading {
+                                ui.centered_and_justified(|ui| {
+                                    ui.label(RichText::new("Loading related artworks...").color(TEXT_SECONDARY));
+                                });
+                            }
+                            if rel_exhausted {
+                                ui.centered_and_justified(|ui| {
+                                    ui.label(RichText::new("End of related artworks").size(12.0).color(TEXT_MUTED));
+                                });
+                            }
+                        });
+                });
+
+                // Metadata Sidebar
+                if state.viewer.show_metadata {
+                    render_metadata_sidebar(ui, state, ctrl, &art, body_h);
+                }
+
+                // Comments Drawer
+                if state.viewer.show_comments {
+                    render_comments_drawer(ui, state, ctrl, body_h);
+                }
+            });
+
+            // Save Toast
+            if let Some((ref title, ref folder, is_err, started)) = state.viewer.toast.clone() {
+                if started.elapsed().as_secs_f32() < 4.0 {
+                    let toast_pos = Pos2::new(screen.center().x, screen.max.y - 44.0);
+                    egui::Area::new(egui::Id::new("viewer_save_toast"))
+                        .order(egui::Order::Foreground)
+                        .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -20.0))
+                        .show(ctx, |ui| {
+                            let _ = toast_pos;
+                            egui::Frame::none()
+                                .fill(BG_SURFACE)
+                                .stroke(Stroke::new(1.0, if is_err { ROSE_500 } else { EMERALD_400 }))
+                                .rounding(Rounding::same(10.0))
+                                .inner_margin(egui::Margin::symmetric(14.0, 8.0))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new(title)
+                                                .strong()
+                                                .size(12.0)
+                                                .color(if is_err { ROSE_500 } else { EMERALD_400 }),
+                                        );
+                                        if let Some(f) = folder {
+                                            ui.label(RichText::new(f).monospace().size(11.0).color(TEXT_PRIMARY));
+                                        }
+                                        if ui.small_button("×").clicked() {
+                                            state.viewer.toast = None;
+                                        }
+                                    });
+                                });
+                        });
+                } else {
+                    state.viewer.toast = None;
+                }
+            }
+        });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_single_or_hstrip_stage(
+    ui: &mut egui::Ui,
+    ctx: &egui::Context,
+    stage_rect: Rect,
+    stage_resp: egui::Response,
+    state: &mut UiState,
+    ctrl: &Controller,
+    textures: &mut TextureManager,
+    art: &Artwork,
+) {
+    // Cursor-anchored Ctrl+Scroll zoom (or normal wheel when zoomed > 1x)
+    let scroll_delta = ctx.input(|i| i.raw_scroll_delta.y);
+    let ctrl_down = ctx.input(|i| i.modifiers.ctrl || i.modifiers.command);
+    if stage_resp.hovered() && scroll_delta.abs() > 0.1 && (ctrl_down || state.viewer.scale > 1.0) {
+        let prev_scale = state.viewer.scale;
+        let factor = if scroll_delta > 0.0 { 1.15 } else { 1.0 / 1.15 };
+        let next_scale = (prev_scale * factor).clamp(1.0, 8.0);
+        if (next_scale - 1.0).abs() < 0.01 {
+            state.viewer.scale = 1.0;
+            state.viewer.pan = Vec2::ZERO;
+        } else if let Some(pointer) = ctx.pointer_hover_pos() {
+            let c = pointer - stage_rect.center();
+            let ratio = next_scale / prev_scale;
+            state.viewer.pan = c - (c - state.viewer.pan) * ratio;
+            state.viewer.scale = next_scale;
+        }
+    }
+
+    if stage_resp.double_clicked() {
+        if state.viewer.scale > 1.05 {
+            state.viewer.scale = 1.0;
+            state.viewer.pan = Vec2::ZERO;
+        } else {
+            state.viewer.scale = 2.0;
+            state.viewer.pan = Vec2::ZERO;
+        }
+    }
+    if state.viewer.scale > 1.0 && stage_resp.dragged() {
+        state.viewer.pan += stage_resp.drag_delta();
+    }
+
+    // Fit image rect with FLIP open animation
+    let ratio = art.width.max(1) as f32 / art.height.max(1) as f32;
+    let max_w = stage_rect.width() - 32.0;
+    let max_h = stage_rect.height() - 16.0;
+    let fit_w = max_w.min(max_h * ratio);
+    let fit_h = max_h.min(max_w / ratio);
+
+    let page_idx = state.viewer.current_page.min(art.pages.len().saturating_sub(1));
+    if let Some(page_urls) = art.pages.get(page_idx) {
+        let mut target_rect = Rect::from_center_size(
+            stage_rect.center() + state.viewer.pan,
+            Vec2::new(fit_w * state.viewer.scale, fit_h * state.viewer.scale),
+        );
+
+        if let (Some(src), Some(started)) = (state.viewer.open_source_rect, state.viewer.open_anim_start) {
+            let t = (started.elapsed().as_secs_f32() / 0.18).clamp(0.0, 1.0);
+            if t < 1.0 {
+                let ease = 1.0 - (1.0 - t).powi(3);
+                target_rect = Rect::from_min_max(
+                    src.min.lerp(target_rect.min, ease),
+                    src.max.lerp(target_rect.max, ease),
+                );
+                ctx.request_repaint();
+            } else {
+                state.viewer.open_anim_start = None;
+            }
+        }
+
+        draw_progressive_image(
+            ui.painter(),
+            ctx,
+            textures,
+            art,
+            page_idx,
+            page_urls,
+            state.viewer.quality,
+            target_rect,
+            1.0,
+        );
+
+        if state.viewer.scale <= 1.0
+            && stage_resp.clicked()
+            && ctx
+                .pointer_interact_pos()
+                .is_some_and(|p| !target_rect.contains(p))
+        {
+            ctrl.close_viewer(state);
+        }
+    }
+
+    // Left / Right nav buttons
+    let prev_btn = Rect::from_center_size(
+        Pos2::new(stage_rect.min.x + 28.0, stage_rect.center().y),
+        Vec2::splat(38.0),
+    );
+    let next_btn = Rect::from_center_size(
+        Pos2::new(stage_rect.max.x - 28.0, stage_rect.center().y),
+        Vec2::splat(38.0),
+    );
+
+    if ui.put(prev_btn, egui::Button::new("‹").rounding(Rounding::same(19.0))).clicked() {
+        viewer_prev(state, ctrl, art);
+    }
+    if ui.put(next_btn, egui::Button::new("›").rounding(Rounding::same(19.0))).clicked() {
+        viewer_next(state, ctrl, art);
+    }
+
+    // Bottom-right floating action buttons: Save All, Download, Bookmark
+    let bottom_y = stage_rect.max.y - 28.0;
+    let mut rx = stage_rect.max.x - 28.0;
+
+    let heart_rect = Rect::from_center_size(Pos2::new(rx, bottom_y), Vec2::splat(38.0));
+    let heart_btn = egui::Button::new(
+        RichText::new(if art.is_bookmarked { "♥" } else { "♡" })
+            .size(16.0)
+            .color(Color32::WHITE),
+    )
+    .fill(if art.is_bookmarked { ROSE_500 } else { BG_SURFACE })
+    .rounding(Rounding::same(19.0));
+    if ui.put(heart_rect, heart_btn).on_hover_text(format!("Bookmark (B) · {}", art.total_bookmarks)).clicked() {
+        ctrl.toggle_bookmark(state, art);
+    }
+    rx -= 46.0;
+
+    let dl_rect = Rect::from_center_size(Pos2::new(rx, bottom_y), Vec2::splat(38.0));
+    if ui
+        .put(dl_rect, egui::Button::new("⬇").rounding(Rounding::same(19.0)))
+        .on_hover_text("Download original (current page)")
+        .clicked()
+    {
+        ctrl.download_pages(state, false);
+    }
+    rx -= 46.0;
+
+    if art.page_count > 1 {
+        let dl_all_rect = Rect::from_center_size(Pos2::new(rx, bottom_y), Vec2::splat(38.0));
+        if ui
+            .put(dl_all_rect, egui::Button::new("⭳").rounding(Rounding::same(19.0)))
+            .on_hover_text(format!("Save all {} pages (original)", art.page_count))
+            .clicked()
+        {
+            ctrl.download_pages(state, true);
+        }
+    }
+
+    // PrefetchBar for multi-page artworks
+    if art.page_count > 1 {
+        let bar_w = (art.page_count as f32 * 14.0).min(360.0);
+        let bar_rect = Rect::from_center_size(
+            Pos2::new(stage_rect.center().x, stage_rect.max.y - 18.0),
+            Vec2::new(bar_w, 10.0),
+        );
+        let seg_w = (bar_w / art.page_count as f32).max(2.0);
+        for p in 0..art.page_count as usize {
+            let seg = Rect::from_min_size(
+                Pos2::new(bar_rect.min.x + p as f32 * seg_w, bar_rect.min.y),
+                Vec2::new((seg_w - 1.5).max(1.0), 6.0),
+            );
+            let cached = textures.is_cached_in_vram(art.id, p as u32, state.viewer.quality);
+            let color = if p == state.viewer.current_page {
+                SKY_400
+            } else if cached {
+                EMERALD_400
+            } else {
+                BG_ELEVATED
+            };
+            ui.painter().rect_filled(seg, Rounding::same(2.0), color);
+            if ui.interact(seg, ui.id().with(("pbar", p)), Sense::click()).clicked() {
+                state.viewer.current_page = p;
+                state.viewer.scale = 1.0;
+                state.viewer.pan = Vec2::ZERO;
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_progressive_image(
+    painter: &egui::Painter,
+    ctx: &egui::Context,
+    textures: &mut TextureManager,
+    art: &Artwork,
+    page: usize,
+    urls: &fpixiv_core::models::PageUrls,
+    tier: SizeTier,
+    rect: Rect,
+    alpha: f32,
+) {
+    let target_url = match tier {
+        SizeTier::Original if !urls.original.is_empty() => &urls.original,
+        _ if !urls.large.is_empty() => &urls.large,
+        _ => &urls.medium,
+    };
+
+    if let Some((tex_id, _, fade)) = textures.get_or_request(ctx, art.id, page as u32, tier, target_url) {
+        let a = ((fade * alpha) * 255.0).round() as u8;
+        painter.image(
+            tex_id,
+            rect,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::from_rgba_unmultiplied(255, 255, 255, a),
+        );
+    } else {
+        // Show medium preview while hi-res loads
+        let med_url = if !urls.medium.is_empty() {
+            &urls.medium
+        } else {
+            &urls.square_medium
+        };
+        if let Some((tex_id, _, _)) = textures.get_or_request(ctx, art.id, page as u32, SizeTier::Medium, med_url) {
+            painter.image(
+                tex_id,
+                rect,
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                Color32::from_rgba_unmultiplied(255, 255, 255, (200.0 * alpha) as u8),
+            );
+        } else {
+            painter.rect(rect, Rounding::same(6.0), BG_SURFACE, Stroke::new(1.0, BORDER));
+        }
+    }
+}
+
+fn render_metadata_sidebar(
+    ui: &mut egui::Ui,
+    state: &mut UiState,
+    ctrl: &Controller,
+    art: &Artwork,
+    height: f32,
+) {
+    egui::Frame::none()
+        .fill(BG_SURFACE)
+        .stroke(Stroke::new(1.0, BORDER))
+        .inner_margin(12.0)
+        .show(ui, |ui| {
+            ui.set_width(256.0);
+            ui.set_height(height - 24.0);
+            egui::ScrollArea::vertical().id_salt("meta_sidebar").show(ui, |ui| {
+                ui.label(RichText::new(&art.title).strong().size(14.0).color(Color32::WHITE));
+                if ui
+                    .link(RichText::new(format!("{} (ID {})", art.user_name, art.user_id)).size(12.0).color(SKY_400))
+                    .clicked()
+                {
+                    state.query_text = art.user_name.clone();
+                    ctrl.close_viewer(state);
+                    ctrl.load_feed(state, Some(FeedMode::Search), false, true);
+                }
+
+                ui.add_space(10.0);
+                egui::Frame::none()
+                    .fill(BG_BASE)
+                    .stroke(Stroke::new(1.0, BORDER))
+                    .rounding(Rounding::same(8.0))
+                    .inner_margin(8.0)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Resolution").size(10.0).color(TEXT_MUTED));
+                                ui.label(RichText::new(format!("{}×{}", art.width, art.height)).monospace().size(12.0));
+                            });
+                            ui.add_space(16.0);
+                            ui.vertical(|ui| {
+                                ui.label(RichText::new("Views / Likes").size(10.0).color(TEXT_MUTED));
+                                ui.label(RichText::new(format!("{} / {}", art.total_view, art.total_bookmarks)).monospace().size(12.0));
+                            });
+                        });
+                    });
+
+                ui.add_space(12.0);
+                ui.label(RichText::new("Tags (Click: AND · Shift: NOT · Alt: OR)").size(11.0).color(TEXT_SECONDARY));
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    for tag in &art.tags {
+                        let label = match &tag.translated_name {
+                            Some(tr) => format!("#{} ({})", tag.name, tr),
+                            None => format!("#{}", tag.name),
+                        };
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new(label).size(11.0).color(TEXT_PRIMARY))
+                                    .fill(BG_ELEVATED)
+                                    .stroke(Stroke::new(1.0, BORDER_LIGHT))
+                                    .rounding(Rounding::same(6.0)),
+                            )
+                            .clicked()
+                        {
+                            let mods = ui.ctx().input(|i| i.modifiers);
+                            let formatted = if tag.name.contains(' ') {
+                                format!("\"{}\"", tag.name)
+                            } else {
+                                tag.name.clone()
+                            };
+                            let cur = state.query_text.trim().to_owned();
+                            state.query_text = if cur.is_empty() {
+                                if mods.shift { format!("-{formatted}") } else { formatted }
+                            } else if mods.shift {
+                                format!("{cur} -{formatted}")
+                            } else if mods.alt {
+                                format!("({cur} OR {formatted})")
+                            } else {
+                                format!("{cur} {formatted}")
+                            };
+                            ctrl.close_viewer(state);
+                            ctrl.load_feed(state, Some(FeedMode::Search), false, true);
+                        }
+                    }
+                });
+            });
+        });
+}
+
+fn render_comments_drawer(ui: &mut egui::Ui, state: &mut UiState, ctrl: &Controller, height: f32) {
+    egui::Frame::none()
+        .fill(BG_SURFACE)
+        .stroke(Stroke::new(1.0, BORDER))
+        .inner_margin(12.0)
+        .show(ui, |ui| {
+            ui.set_width(276.0);
+            ui.set_height(height - 24.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Comments").strong().size(13.0));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("×").clicked() {
+                        state.viewer.show_comments = false;
+                    }
+                });
+            });
+            ui.separator();
+
+            let (items, loading, error, has_more) = match state.viewer.comments {
+                Some(ref c) => (c.items.clone(), c.loading, c.error.clone(), c.next_offset.is_some()),
+                None => (Vec::new(), false, None, false),
+            };
+
+            egui::ScrollArea::vertical().id_salt("comments_scroll").show(ui, |ui| {
+                if let Some(err) = error {
+                    ui.label(RichText::new(err).color(ROSE_500).size(11.0));
+                }
+                if items.is_empty() && loading {
+                    ui.label(RichText::new("Loading comments...").color(TEXT_SECONDARY).size(12.0));
+                } else if items.is_empty() {
+                    ui.label(RichText::new("No comments yet.").color(TEXT_MUTED).size(12.0));
+                } else {
+                    for c in &items {
+                        ui.label(RichText::new(&c.user_name).strong().size(11.5).color(SKY_400));
+                        ui.label(RichText::new(&c.comment).size(12.0).color(TEXT_PRIMARY));
+                        ui.add_space(6.0);
+                        ui.separator();
+                    }
+                    if has_more && !loading && ui.button("Load more").clicked() {
+                        ctrl.load_comments(state, true);
+                    }
+                }
+            });
+        });
+}
+
+fn viewer_prev(state: &mut UiState, ctrl: &Controller, art: &Artwork) {
+    if state.viewer.current_page > 0 {
+        state.viewer.current_page -= 1;
+        state.viewer.scale = 1.0;
+        state.viewer.pan = Vec2::ZERO;
+        return;
+    }
+    if let Some(idx) = state.filtered_artworks.iter().position(|a| a.id == art.id) {
+        if idx > 0 {
+            let prev = state.filtered_artworks[idx - 1].clone();
+            ctrl.open_artwork(state, prev, 0, false, None);
+        }
+    }
+}
+
+fn viewer_next(state: &mut UiState, ctrl: &Controller, art: &Artwork) {
+    if state.viewer.current_page + 1 < art.page_count as usize {
+        state.viewer.current_page += 1;
+        state.viewer.scale = 1.0;
+        state.viewer.pan = Vec2::ZERO;
+        return;
+    }
+    if !state.viewer.queue.is_empty() {
+        let next = state.viewer.queue.remove(0);
+        ctrl.open_artwork(state, next, 0, true, None);
+        return;
+    }
+    if let Some(idx) = state.filtered_artworks.iter().position(|a| a.id == art.id) {
+        if idx + 1 < state.filtered_artworks.len() {
+            let next = state.filtered_artworks[idx + 1].clone();
+            ctrl.open_artwork(state, next, 0, false, None);
+        }
+    }
+}
+
+fn load_more_related(state: &mut UiState, ctrl: &Controller) {
+    let next_target = {
+        let Some(ref mut rel) = state.viewer.related else {
+            return;
+        };
+        if rel.loading || rel.exhausted {
+            return;
+        }
+        if let Some(off) = rel.next_offset.clone() {
+            Some((rel.seed_illust_id, Some(off)))
+        } else if let Some(next_seed) = pick_next_related_seed(rel, state.viewer.active_artwork.as_ref()) {
+            rel.used_seeds.insert(next_seed);
+            rel.seed_illust_id = next_seed;
+            Some((next_seed, None))
+        } else {
+            rel.exhausted = true;
+            None
+        }
+    };
+    if let Some((target_id, off)) = next_target {
+        ctrl.load_related(state, target_id, off, true);
+    }
+}
