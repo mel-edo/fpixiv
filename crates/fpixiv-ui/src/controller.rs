@@ -1175,6 +1175,7 @@ impl Controller {
                             }
                         }
                         Err(msg) => {
+                            state.auto_paginate_count = u8::MAX;
                             state.query_error = Some((msg, Instant::now()));
                         }
                     }

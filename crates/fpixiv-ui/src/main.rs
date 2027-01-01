@@ -188,14 +188,17 @@ impl eframe::App for FpixivApp {
         });
         self.state.viewer.zoom_scroll_delta_y = zoom_scroll_y;
 
-        // Auto-paginate filtered feeds if fewer than 24 items remain visible
+        // Auto-paginate filtered feeds until enough artworks are visible to scroll,
+        // but stop quickly (3 pages) if 0 results match so empty searches don't spin.
+        let target_visible = 36usize;
+        let max_auto_pages = if self.state.filtered_artworks.is_empty() { 3 } else { 12 };
         if !self.state.raw_artworks.is_empty()
-            && self.state.filtered_artworks.len() < 24
+            && self.state.filtered_artworks.len() < target_visible
             && self.state.next_offset.is_some()
             && !self.state.feed_loading
             && !self.state.feed_loading_more
             && self.state.feed_mode != FeedMode::History
-            && self.state.auto_paginate_count < 25
+            && self.state.auto_paginate_count < max_auto_pages
         {
             self.state.auto_paginate_count += 1;
             self.ctrl.load_more_feed(&mut self.state);
@@ -586,14 +589,14 @@ impl eframe::App for FpixivApp {
                             || self.state.auth_status.is_authenticated;
                         let center = screen.center();
 
-                        // Stage 1: Welcome / Welcome back (0.0s .. 0.92s) with smooth cubic crossfade
-                        if elapsed < 0.94 {
-                            let in_t = (elapsed / 0.28).clamp(0.0, 1.0);
+                        // Stage 1: Welcome / Welcome back (0.0s .. 0.64s) — completes before f(px) appears
+                        if elapsed < 0.65 {
+                            let in_t = (elapsed / 0.20).clamp(0.0, 1.0);
                             let fade_in = 1.0 - (1.0 - in_t).powi(3);
-                            let out_t = ((elapsed - 0.48) / 0.44).clamp(0.0, 1.0);
+                            let out_t = ((elapsed - 0.42) / 0.22).clamp(0.0, 1.0);
                             let fade_out = 1.0 - (out_t * out_t * (3.0 - 2.0 * out_t));
                             let w_alpha = (fade_in * fade_out * alpha).clamp(0.0, 1.0);
-                            let slide_y = if elapsed > 0.48 {
+                            let slide_y = if elapsed > 0.42 {
                                 -8.0 * out_t
                             } else {
                                 (1.0 - fade_in) * 8.0
@@ -629,12 +632,12 @@ impl eframe::App for FpixivApp {
                             );
                         }
 
-                        // Stage 2 -> 3: f(px) smoothly crossfading in and morphing into f(ast) pixiv
-                        if elapsed >= 0.54 {
-                            let in_t = ((elapsed - 0.54) / 0.40).clamp(0.0, 1.0);
+                        // Stage 2 -> 3: f(px) appears cleanly after Welcome fades out, then morphs into f(ast) pixiv
+                        if elapsed >= 0.68 {
+                            let in_t = ((elapsed - 0.68) / 0.26).clamp(0.0, 1.0);
                             let brand_in = 1.0 - (1.0 - in_t).powi(3);
                             let brand_slide = (1.0 - brand_in) * 8.0;
-                            let expand_t = ((elapsed - 0.96) / 0.45).clamp(0.0, 1.0);
+                            let expand_t = ((elapsed - 1.00) / 0.45).clamp(0.0, 1.0);
                             let pct = if ready && anim_done {
                                 1.0
                             } else {
