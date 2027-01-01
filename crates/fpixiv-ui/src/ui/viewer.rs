@@ -396,11 +396,24 @@ pub fn render_viewer(
                                 );
                             });
 
-                            let rel_items = state
+                            let rel_items: Vec<Artwork> = state
                                 .viewer
                                 .related
                                 .as_ref()
-                                .map(|r| r.items.clone())
+                                .map(|r| {
+                                    r.items
+                                        .iter()
+                                        .filter(|a| {
+                                            !state.is_blacklisted(a)
+                                                && fpixiv_core::query::evaluate_artwork(
+                                                    &fpixiv_core::query::QueryNode::MatchAll,
+                                                    a,
+                                                    &state.local_filters,
+                                                )
+                                        })
+                                        .cloned()
+                                        .collect()
+                                })
                                 .unwrap_or_default();
                             let rel_loading =
                                 state.viewer.related.as_ref().is_some_and(|r| r.loading);

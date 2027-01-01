@@ -4,7 +4,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use fpixiv_core::download::{download_original_pages, DownloadPageSpec};
 use fpixiv_core::models::{Artwork, CacheKey, SearchParams, SearchTarget, SizeTier};
-use fpixiv_core::query::parse_query;
+use fpixiv_core::query::{parse_query, QueryNode};
 use fpixiv_core::CoreContext;
 use tokio::sync::mpsc;
 
@@ -1095,6 +1095,7 @@ impl Controller {
                     result,
                 } => {
                     let blacklisted = state.blacklisted_tags.clone();
+                    let local_filters = state.local_filters.clone();
                     let Some(ref mut rel) = state.viewer.related else {
                         continue;
                     };
@@ -1120,6 +1121,11 @@ impl Controller {
                                                 .iter()
                                                 .any(|b| n == *b || (!tr.is_empty() && tr == *b))
                                         })
+                                        && fpixiv_core::query::evaluate_artwork(
+                                            &QueryNode::MatchAll,
+                                            a,
+                                            &local_filters,
+                                        )
                                 })
                                 .collect();
                             let added_count;
