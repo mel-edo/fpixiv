@@ -226,4 +226,13 @@ impl QueryPresetStore {
         db.execute("DELETE FROM view_history", [])?;
         Ok(())
     }
+
+    pub fn delete_view_history_item(&self, illust_id: u64) -> AppResult<()> {
+        let db = self.db.lock().expect("preset sqlite mutex poisoned");
+        db.execute(
+            "DELETE FROM view_history WHERE illust_id = ?1",
+            params![illust_id as i64],
+        )?;
+        Ok(())
+    }
 }

@@ -5,10 +5,10 @@ use egui::{Color32, FontId, Pos2, Rect, Rounding, Sense, Stroke, Vec2};
 use fpixiv_core::models::{Artwork, CacheKey, SizeTier};
 
 use crate::controller::Controller;
-use crate::state::UiState;
+use crate::state::{FeedMode, UiState};
 use crate::textures::TextureManager;
 use crate::theme::{AMBER_500, BG_SURFACE, BORDER, ROSE_500, ROSE_600};
-use crate::ui::icons::{paint_heart, paint_vertical_gradient};
+use crate::ui::icons::{paint_close_x, paint_heart, paint_vertical_gradient};
 
 const GAP: f32 = 12.0;
 const PADDING: f32 = 16.0;
@@ -47,9 +47,11 @@ pub enum GridAction {
     Select(Artwork, Rect),
     Enqueue(Artwork),
     ToggleBookmark(Artwork),
+    RemoveFromHistory(u64),
     LoadMore,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_masonry_grid(
     ui: &mut egui::Ui,
     ctx: &egui::Context,
@@ -58,6 +60,7 @@ pub fn render_masonry_grid(
     ui_zoom: f32,
     target_card_width: f32,
     loading_more: bool,
+    show_history_remove: bool,
     alpha_mul: f32,
     textures: &mut TextureManager,
     ctrl: &Controller,
@@ -86,6 +89,7 @@ pub fn render_masonry_grid(
                 total_height,
                 viewport,
                 loading_more,
+                show_history_remove,
                 alpha_mul,
                 textures,
                 ctrl,
@@ -135,6 +139,7 @@ pub fn render_masonry_grid_inline(
         total_height,
         viewport,
         loading_more,
+        false,
         alpha_mul,
         textures,
         ctrl,
@@ -187,6 +192,7 @@ fn draw_masonry_viewport(
     total_height: f32,
     viewport: Rect,
     loading_more: bool,
+    show_history_remove: bool,
     alpha_mul: f32,
     textures: &mut TextureManager,
     ctrl: &Controller,
@@ -433,10 +439,45 @@ fn draw_masonry_viewport(
                 Color32::from_rgba_unmultiplied(255, 255, 255, ha),
             );
 
+            let mut consumed_sub_click = false;
+            if show_history_remove {
+                let rm_center = Pos2::new(card_rect.min.x + 18.0, card_rect.min.y + 18.0);
+                let rm_rect = Rect::from_center_size(rm_center, Vec2::splat(24.0));
+                let rm_resp = ui.interact(
+                    rm_rect,
+                    ui.id().with(("hist_rm", art.id)),
+                    Sense::click(),
+                );
+                let rm_bg = if rm_resp.hovered() {
+                    Color32::from_rgba_unmultiplied(ROSE_500.r(), ROSE_500.g(), ROSE_500.b(), ha)
+                } else {
+                    Color32::from_rgba_unmultiplied(12, 12, 12, (200.0 * hover_alpha) as u8)
+                };
+                painter.circle(
+                    rm_center,
+                    11.0,
+                    rm_bg,
+                    Stroke::new(
+                        1.0,
+                        Color32::from_rgba_unmultiplied(64, 64, 64, (200.0 * hover_alpha) as u8),
+                    ),
+                );
+                paint_close_x(
+                    painter,
+                    rm_center,
+                    3.8,
+                    Color32::from_rgba_unmultiplied(255, 255, 255, ha),
+                );
+                if rm_resp.on_hover_text("Remove from history").clicked() {
+                    consumed_sub_click = true;
+                    action = Some(GridAction::RemoveFromHistory(art.id));
+                }
+            }
+
             if heart_resp.clicked() {
                 runtime.heart_pops.insert(art.id, Instant::now());
                 action = Some(GridAction::ToggleBookmark(art.clone()));
-            } else if resp.clicked() {
+            } else if !consumed_sub_click && resp.clicked() {
                 let mods = ctx.input(|i| i.modifiers);
                 if mods.ctrl || mods.command {
                     action = Some(GridAction::Enqueue(art.clone()));
@@ -569,6 +610,14 @@ pub fn handle_grid_action(
         }
         GridAction::ToggleBookmark(art) => {
             ctrl.toggle_bookmark(state, &art);
+        }
+        GridAction::RemoveFromHistory(illust_id) => {
+            state.history_entries.retain(|e| e.artwork.id != illust_id);
+            if state.feed_mode == FeedMode::History {
+                state.raw_artworks.retain(|a| a.id != illust_id);
+                state.filtered_artworks.retain(|a| a.id != illust_id);
+            }
+            let _ = ctrl.core.presets.delete_view_history_item(illust_id);
         }
         GridAction::LoadMore => {
             ctrl.load_more_feed(state);

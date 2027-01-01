@@ -449,6 +449,7 @@ pub fn render_viewer(
                                                 GridAction::ToggleBookmark(rel_art) => {
                                                     ctrl.toggle_bookmark(state, &rel_art);
                                                 }
+                                                GridAction::RemoveFromHistory(_) => {}
                                                 GridAction::LoadMore => {
                                                     load_more_related(state, ctrl);
                                                 }

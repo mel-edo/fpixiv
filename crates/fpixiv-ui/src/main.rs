@@ -417,6 +417,7 @@ impl eframe::App for FpixivApp {
                         self.state.ui_zoom,
                         250.0,
                         self.state.feed_loading_more && self.state.next_offset.is_some(),
+                        self.state.feed_mode == FeedMode::History,
                         self.state.crossfade_alpha,
                         &mut self.textures,
                         &self.ctrl,
