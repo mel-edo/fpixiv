@@ -267,29 +267,31 @@ fn render_modal_shell(
                 .show(ui, |ui| {
                     ui.set_width(width);
                     ui.set_max_width(width);
-                    // Header
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(title).strong().size(17.0).color(Color32::WHITE));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let (close_rect, close_resp) =
-                                ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
-                            if close_resp.hovered() {
-                                ui.painter().rect_filled(
-                                    close_rect,
-                                    Rounding::same(6.0),
-                                    Color32::from_rgba_unmultiplied(239, 68, 68, 40),
-                                );
-                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                            }
-                            let col = if close_resp.hovered() {
-                                ROSE_500
-                            } else {
-                                TEXT_SECONDARY
-                            };
-                            paint_close_x(ui.painter(), close_rect.center(), 4.5, col);
-                            if close_resp.clicked() {
-                                *open = false;
-                            }
+                    // Header (bounded height so right_to_left never stretches to stale Area height)
+                    ui.allocate_ui(Vec2::new(width, 26.0), |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(title).strong().size(17.0).color(Color32::WHITE));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let (close_rect, close_resp) =
+                                    ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
+                                if close_resp.hovered() {
+                                    ui.painter().rect_filled(
+                                        close_rect,
+                                        Rounding::same(6.0),
+                                        Color32::from_rgba_unmultiplied(239, 68, 68, 40),
+                                    );
+                                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                                }
+                                let col = if close_resp.hovered() {
+                                    ROSE_500
+                                } else {
+                                    TEXT_SECONDARY
+                                };
+                                paint_close_x(ui.painter(), close_rect.center(), 4.5, col);
+                                if close_resp.clicked() {
+                                    *open = false;
+                                }
+                            });
                         });
                     });
                     ui.add_space(14.0);
@@ -904,19 +906,21 @@ pub fn render_settings_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Co
         }
 
         ui.add_space(16.0);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui
-                .add(
-                    egui::Button::new(RichText::new("Done").size(12.0).color(Color32::WHITE))
-                        .fill(SKY_500)
-                        .stroke(Stroke::NONE)
-                        .rounding(Rounding::same(7.0))
-                        .min_size(Vec2::new(72.0, 30.0)),
-                )
-                .clicked()
-            {
-                close_requested = true;
-            }
+        ui.allocate_ui(Vec2::new(ui.available_width(), 32.0), |ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new("Done").size(12.0).color(Color32::WHITE))
+                            .fill(SKY_500)
+                            .stroke(Stroke::NONE)
+                            .rounding(Rounding::same(7.0))
+                            .min_size(Vec2::new(72.0, 30.0)),
+                    )
+                    .clicked()
+                {
+                    close_requested = true;
+                }
+            });
         });
     });
 
