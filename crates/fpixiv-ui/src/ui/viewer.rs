@@ -378,18 +378,43 @@ pub fn render_viewer(
                                         ui.allocate_exact_size(Vec2::new(stage_w, h), Sense::hover());
                                     let box_rect =
                                         Rect::from_center_size(r.center(), Vec2::new(max_w, h));
-                                    draw_progressive_image(
-                                        ui.painter(),
-                                        ctx,
-                                        textures,
-                                        &art,
-                                        idx,
-                                        page_urls,
-                                        state.viewer.quality,
-                                        box_rect,
-                                        1.0,
-                                    );
+                                    if ui.is_rect_visible(box_rect.expand(body_h * 1.5)) {
+                                        draw_progressive_image(
+                                            ui.painter(),
+                                            ctx,
+                                            textures,
+                                            &art,
+                                            idx,
+                                            page_urls,
+                                            state.viewer.quality,
+                                            box_rect,
+                                            1.0,
+                                        );
+                                    }
                                     ui.add_space(12.0);
+                                }
+                            }
+
+                            // Pre-decode upcoming pages into VRAM in the background
+                            if art.page_count > 1 {
+                                let start = (state.viewer.current_page + 1).min(art.pages.len());
+                                let end = (state.viewer.current_page + 7).min(art.pages.len());
+                                for p in start..end {
+                                    let urls = &art.pages[p];
+                                    let url = match state.viewer.quality {
+                                        SizeTier::Original if !urls.original.is_empty() => {
+                                            &urls.original
+                                        }
+                                        _ if !urls.large.is_empty() => &urls.large,
+                                        _ => &urls.medium,
+                                    };
+                                    textures.predecode_page(
+                                        ctx,
+                                        art.id,
+                                        p as u32,
+                                        state.viewer.quality,
+                                        url,
+                                    );
                                 }
                             }
 

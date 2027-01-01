@@ -5,11 +5,11 @@ use std::time::Instant;
 use egui::{ColorImage, TextureHandle, TextureOptions};
 use fpixiv_core::models::{CacheKey, SizeTier};
 use fpixiv_core::proxy::ImageProxy;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Semaphore};
 
-const MAX_VRAM_BYTES: usize = 384 * 1024 * 1024;
-const MAX_TEXTURE_COUNT: usize = 700;
-const MAX_UPLOADS_PER_FRAME: usize = 4;
+const MAX_VRAM_BYTES: usize = 768 * 1024 * 1024;
+const MAX_TEXTURE_COUNT: usize = 900;
+const MAX_UPLOADS_PER_FRAME: usize = 8;
 
 pub struct DecodedImage {
     pub key: String,
@@ -31,6 +31,8 @@ pub struct TextureManager {
     runtime: tokio::runtime::Handle,
     tx: mpsc::UnboundedSender<Result<DecodedImage, String>>,
     rx: mpsc::UnboundedReceiver<Result<DecodedImage, String>>,
+    fg_sem: Arc<Semaphore>,
+    bg_sem: Arc<Semaphore>,
     textures: HashMap<String, CachedTexture>,
     in_flight: HashSet<String>,
     failed: HashSet<String>,
@@ -46,6 +48,8 @@ impl TextureManager {
             runtime,
             tx,
             rx,
+            fg_sem: Arc::new(Semaphore::new(8)),
+            bg_sem: Arc::new(Semaphore::new(2)),
             textures: HashMap::new(),
             in_flight: HashSet::new(),
             failed: HashSet::new(),
@@ -151,8 +155,41 @@ impl TextureManager {
             return Some((entry.handle.id(), entry.handle.size(), alpha));
         }
 
+        self.spawn_decode(ctx, cache_key, storage_key, url, true);
+        None
+    }
+
+    /// Schedules a low-priority background fetch + decode into VRAM without starving
+    /// currently visible pages.
+    pub fn predecode_page(
+        &mut self,
+        ctx: &egui::Context,
+        illust_id: u64,
+        page_index: u32,
+        tier: SizeTier,
+        url: &str,
+    ) {
+        if url.is_empty() {
+            return;
+        }
+        let cache_key = CacheKey::new(illust_id, page_index, tier);
+        let storage_key = cache_key.as_storage_key();
+        if self.textures.contains_key(&storage_key) {
+            return;
+        }
+        self.spawn_decode(ctx, cache_key, storage_key, url, false);
+    }
+
+    fn spawn_decode(
+        &mut self,
+        ctx: &egui::Context,
+        cache_key: CacheKey,
+        storage_key: String,
+        url: &str,
+        high_priority: bool,
+    ) {
         if self.in_flight.contains(&storage_key) || self.failed.contains(&storage_key) {
-            return None;
+            return;
         }
 
         self.in_flight.insert(storage_key.clone());
@@ -160,8 +197,14 @@ impl TextureManager {
         let tx = self.tx.clone();
         let url_owned = url.to_owned();
         let ctx_clone = ctx.clone();
+        let sem = if high_priority {
+            Arc::clone(&self.fg_sem)
+        } else {
+            Arc::clone(&self.bg_sem)
+        };
 
         self.runtime.spawn(async move {
+            let _permit = sem.acquire_owned().await.ok();
             let res = match proxy.get_or_fetch(&cache_key, &url_owned).await {
                 Ok(cached) => {
                     let bytes = cached.bytes;
@@ -178,8 +221,6 @@ impl TextureManager {
             let _ = tx.send(res);
             ctx_clone.request_repaint();
         });
-
-        None
     }
 
     pub fn is_cached_in_vram(&self, illust_id: u64, page_index: u32, tier: SizeTier) -> bool {
