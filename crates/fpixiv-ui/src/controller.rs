@@ -169,12 +169,14 @@ impl Controller {
                 state.filtered_artworks.clear();
                 state.next_offset = None;
                 state.feed_loading = false;
+                state.feed_loading_more = false;
                 state.feed_force_refreshing = false;
                 return;
             }
             state.raw_artworks = state.filtered_history();
             state.next_offset = None;
             state.feed_loading = false;
+            state.feed_loading_more = false;
             state.feed_force_refreshing = false;
             state.recompute_filtered();
             self.warm_top_thumbnails(&state.raw_artworks);
@@ -196,6 +198,7 @@ impl Controller {
                     state.raw_artworks = cached.items;
                     state.next_offset = cached.next_offset;
                     state.feed_loading = false;
+                    state.feed_loading_more = false;
                     state.feed_force_refreshing = false;
                     state.recompute_filtered();
                     self.warm_top_thumbnails(&state.raw_artworks);
@@ -210,6 +213,7 @@ impl Controller {
                     state.set_cached_feed(cache_key.clone(), persisted);
                     state.initial_images_ready = true;
                     state.feed_loading = false;
+                    state.feed_loading_more = false;
                     state.feed_force_refreshing = false;
                     state.recompute_filtered();
                     self.warm_top_thumbnails(&state.raw_artworks);
@@ -242,6 +246,7 @@ impl Controller {
 
         state.auto_paginate_count = 0;
         state.feed_loading = true;
+        state.feed_loading_more = false;
         state.feed_force_refreshing = force_refresh;
         state.feed_load_started = Some(Instant::now());
         state.feed_loader_progress = 0.10;
@@ -383,6 +388,7 @@ impl Controller {
         state.next_offset = pending.next_offset;
         state.feed_error = None;
         state.feed_loading = false;
+        state.feed_loading_more = false;
         state.feed_force_refreshing = false;
         state.recompute_filtered();
         state.crossfade_alpha = 0.0;
@@ -952,6 +958,7 @@ impl Controller {
         state.pending_home_feed = None;
         state.feed_error = None;
         state.feed_loading = false;
+        state.feed_loading_more = false;
         state.feed_force_refreshing = false;
         state.feed_mode = FeedMode::Recommended;
         state.auth_status.has_refresh_token = false;
