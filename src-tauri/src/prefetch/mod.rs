@@ -71,6 +71,7 @@ pub struct PrefetchManager {
     semaphore: RwLock<Arc<Semaphore>>,
     concurrency: AtomicU64,
     queue: Arc<Mutex<BinaryHeap<PrefetchTask>>>,
+    queued_keys: Arc<Mutex<HashMap<String, Priority>>>,
     notify: Arc<Notify>,
     seq: AtomicU64,
     active_post_id: Mutex<Option<u64>>,
@@ -88,6 +89,7 @@ impl PrefetchManager {
             semaphore: RwLock::new(Arc::new(Semaphore::new(clamped))),
             concurrency: AtomicU64::new(clamped as u64),
             queue: Arc::new(Mutex::new(BinaryHeap::new())),
+            queued_keys: Arc::new(Mutex::new(HashMap::new())),
             notify: Arc::new(Notify::new()),
             seq: AtomicU64::new(0),
             active_post_id: Mutex::new(None),
@@ -109,6 +111,7 @@ impl PrefetchManager {
             .store(clamped as u64, AtomicOrdering::Relaxed);
         *self.semaphore.write().expect("semaphore rwlock poisoned") =
             Arc::new(Semaphore::new(clamped));
+        self.notify.notify_one();
     }
 
     pub fn get_concurrency(&self) -> usize {
@@ -125,9 +128,12 @@ impl PrefetchManager {
                 // Ensure there is at least one non-cancelled task before acquiring a permit.
                 let has_work = {
                     let mut heap = mgr.queue.lock().expect("prefetch heap poisoned");
+                    let mut qkeys = mgr.queued_keys.lock().expect("queued_keys poisoned");
                     while let Some(top) = heap.peek() {
                         if top.cancel.is_cancelled() {
-                            heap.pop();
+                            if let Some(popped) = heap.pop() {
+                                qkeys.remove(&popped.key.as_storage_key());
+                            }
                         } else {
                             break;
                         }
@@ -159,8 +165,10 @@ impl PrefetchManager {
                 // Pop the highest-priority non-cancelled task *after* acquiring the permit.
                 let maybe_task = {
                     let mut heap = mgr.queue.lock().expect("prefetch heap poisoned");
+                    let mut qkeys = mgr.queued_keys.lock().expect("queued_keys poisoned");
                     let mut popped = None;
                     while let Some(task) = heap.pop() {
+                        qkeys.remove(&task.key.as_storage_key());
                         if !task.cancel.is_cancelled() {
                             popped = Some(task);
                             break;
@@ -262,6 +270,7 @@ impl PrefetchManager {
 
         {
             let mut heap = self.queue.lock().expect("prefetch heap poisoned");
+            let mut qkeys = self.queued_keys.lock().expect("queued_keys poisoned");
             for (idx, priority) in plan {
                 if let Some(page_urls) = pages.get(idx) {
                     let url = match tier {
@@ -273,6 +282,13 @@ impl PrefetchManager {
                     if url.is_empty() {
                         continue;
                     }
+                    let key = CacheKey::new(illust_id, idx as u32, tier);
+                    let sk = key.as_storage_key();
+                    if let Some(&existing_prio) = qkeys.get(&sk) {
+                        if existing_prio <= priority {
+                            continue;
+                        }
+                    }
                     let task_cancel = if matches!(priority, Priority::P0 | Priority::P1) {
                         p01_map
                             .entry(idx as u32)
@@ -281,11 +297,12 @@ impl PrefetchManager {
                     } else {
                         post_token.clone()
                     };
+                    qkeys.insert(sk, priority);
                     let seq = self.seq.fetch_add(1, AtomicOrdering::Relaxed);
                     heap.push(PrefetchTask {
                         priority,
                         seq,
-                        key: CacheKey::new(illust_id, idx as u32, tier),
+                        key,
                         url: url.clone(),
                         cancel: task_cancel,
                     });
@@ -299,15 +316,23 @@ impl PrefetchManager {
                     let target_idx = current_page as usize + offset;
                     if let Some(page_urls) = pages.get(target_idx) {
                         if !page_urls.original.is_empty() {
+                            let key = CacheKey::new(
+                                illust_id,
+                                target_idx as u32,
+                                SizeTier::Original,
+                            );
+                            let sk = key.as_storage_key();
+                            if let Some(&existing_prio) = qkeys.get(&sk) {
+                                if existing_prio <= prio {
+                                    continue;
+                                }
+                            }
+                            qkeys.insert(sk, prio);
                             let seq = self.seq.fetch_add(1, AtomicOrdering::Relaxed);
                             heap.push(PrefetchTask {
                                 priority: prio,
                                 seq,
-                                key: CacheKey::new(
-                                    illust_id,
-                                    target_idx as u32,
-                                    SizeTier::Original,
-                                ),
+                                key,
                                 url: page_urls.original.clone(),
                                 cancel: post_token.clone(),
                             });
@@ -363,10 +388,18 @@ impl PrefetchManager {
         }
         {
             let mut heap = self.queue.lock().expect("prefetch heap poisoned");
+            let mut qkeys = self.queued_keys.lock().expect("queued_keys poisoned");
             for (key, url) in items {
                 if url.is_empty() {
                     continue;
                 }
+                let sk = key.as_storage_key();
+                if let Some(&existing_prio) = qkeys.get(&sk) {
+                    if existing_prio <= Priority::Hover {
+                        continue;
+                    }
+                }
+                qkeys.insert(sk, Priority::Hover);
                 let seq = self.seq.fetch_add(1, AtomicOrdering::Relaxed);
                 heap.push(PrefetchTask {
                     priority: Priority::Hover,
@@ -399,10 +432,16 @@ impl PrefetchManager {
         let token = CancellationToken::new();
         {
             let mut heap = self.queue.lock().expect("prefetch heap poisoned");
+            let mut qkeys = self.queued_keys.lock().expect("queued_keys poisoned");
             for (key, url) in items {
                 if url.is_empty() {
                     continue;
                 }
+                let sk = key.as_storage_key();
+                if qkeys.contains_key(&sk) {
+                    continue;
+                }
+                qkeys.insert(sk, Priority::P3);
                 let seq = self.seq.fetch_add(1, AtomicOrdering::Relaxed);
                 heap.push(PrefetchTask {
                     priority: Priority::P3,

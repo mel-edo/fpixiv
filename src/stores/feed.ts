@@ -20,6 +20,7 @@ export type FeedMode =
   | "bookmarks"
   | "history";
 export type RankingMode = "day" | "week" | "month" | "day_r18";
+export type BookmarkRestrict = "public" | "private";
 
 interface CachedFeed {
   items: Artwork[];
@@ -108,6 +109,8 @@ function setCachedFeed(key: string, entry: CachedFeed) {
 
 const [feedMode, setFeedMode] = createSignal<FeedMode>("recommended");
 const [rankingMode, setRankingMode] = createSignal<RankingMode>("day");
+const [bookmarkRestrict, setBookmarkRestrict] =
+  createSignal<BookmarkRestrict>("public");
 const [sortMode, setSortMode] = createSignal<SearchSort>("date_desc");
 const [rawArtworks, setRawArtworks] = createSignal<Artwork[]>([]);
 const [filteredArtworks, setFilteredArtworks] = createSignal<Artwork[]>([]);
@@ -129,6 +132,7 @@ const [pendingHomeFeed, setPendingHomeFeed] = createSignal<{
 
 function cacheKeyFor(mode: FeedMode): string {
   if (mode === "ranking") return `ranking:${rankingMode()}`;
+  if (mode === "bookmarks") return `bookmarks:${bookmarkRestrict()}`;
   if (mode === "search") return `search:${queryText().trim()}:${sortMode()}`;
   return mode;
 }
@@ -281,7 +285,7 @@ async function fetchPage(offset: string | null): Promise<PaginatedArtworks> {
   }
   if (mode === "bookmarks") {
     return invoke<PaginatedArtworks>("get_user_bookmarks", {
-      restrict: "public",
+      restrict: bookmarkRestrict(),
       maxBookmarkId: offset,
     });
   }
@@ -404,13 +408,20 @@ export async function loadFeed(
         setFeedError(null);
         setFeedLoading(false);
 
+        const bgReqId = reqId;
         void (async () => {
           try {
             const fresh = await fetchPage(null);
+            if (bgReqId !== activeFeedReqId || feedMode() !== "recommended") {
+              return;
+            }
             if (fresh.items.length > 0) {
               // Pre-decode the first 16 fresh thumbnails before swapping the grid
               // so already-loaded cards never turn into blank boxes.
               await predecodeTopCards(fresh.items);
+              if (bgReqId !== activeFeedReqId || feedMode() !== "recommended") {
+                return;
+              }
 
               const entry = {
                 items: fresh.items,
@@ -544,14 +555,18 @@ export async function loadMoreFeed() {
   const offset = nextOffset();
   if (!offset || feedLoading() || feedLoadingMore()) return;
 
+  const reqId = activeFeedReqId;
+  const mode = feedMode();
+  const key = cacheKeyFor(mode);
   setFeedLoadingMore(true);
   try {
     const page = await fetchPage(offset);
+    if (reqId !== activeFeedReqId || mode !== feedMode()) return;
     setRawArtworks((prev) => {
       const seen = new Set(prev.map((a) => a.id));
       const fresh = page.items.filter((a) => !seen.has(a.id));
       const merged = [...prev, ...fresh];
-      setCachedFeed(cacheKeyFor(feedMode()), {
+      setCachedFeed(key, {
         items: merged,
         nextOffset: page.next_offset,
       });
@@ -600,6 +615,7 @@ export async function toggleBookmark(artwork: Artwork) {
     await invoke("set_bookmark", {
       illustId: artwork.id,
       bookmarked: nextState,
+      restrict: feedMode() === "bookmarks" ? bookmarkRestrict() : "public",
     });
   } catch (err) {
     const revertArt = (a: Artwork): Artwork =>
@@ -695,6 +711,8 @@ export {
   setFeedMode,
   rankingMode,
   setRankingMode,
+  bookmarkRestrict,
+  setBookmarkRestrict,
   sortMode,
   setSortMode,
   rawArtworks,

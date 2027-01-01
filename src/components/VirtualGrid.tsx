@@ -63,6 +63,7 @@ export function VirtualGrid(props: VirtualGridProps) {
   let mountDrainRafId: number | null = null;
   let lastLoadMoreAt = 0;
   let scrollingUntil = 0;
+  let hasInitialMounted = false;
   const isScrolling = () => performance.now() < scrollingUntil;
   const slotMap = new Map<number, CardSlot>();
   const mountedIds = new Set<number>();
@@ -243,7 +244,13 @@ export function VirtualGrid(props: VirtualGridProps) {
       }
     }
 
-    const isInitialMount = mountedIds.size === 0;
+    if (props.artworks.length === 0) {
+      hasInitialMounted = false;
+    }
+    const isInitialMount = !hasInitialMounted && mountedIds.size === 0;
+    if (toMount.length > 0) {
+      hasInitialMounted = true;
+    }
     const batchCount = isInitialMount
       ? toMount.length
       : Math.min(MAX_MOUNTS_PER_FRAME, toMount.length);

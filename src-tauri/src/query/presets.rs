@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::AppResult;
+use crate::models::Artwork;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueryPreset {
@@ -12,6 +13,13 @@ pub struct QueryPreset {
     pub name: String,
     pub query_text: String,
     pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HistoryEntry {
+    pub artwork: Artwork,
+    #[serde(rename = "viewedAt")]
+    pub viewed_at: i64,
 }
 
 /// SQLite-backed persistence for favorite/preset boolean tag queries.
@@ -39,7 +47,18 @@ impl QueryPresetStore {
                  english_term TEXT PRIMARY KEY,
                  jp_tag TEXT NOT NULL,
                  created_at INTEGER NOT NULL
-             );",
+             );
+             CREATE TABLE IF NOT EXISTS app_settings (
+                 key TEXT PRIMARY KEY,
+                 value TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS view_history (
+                 illust_id INTEGER PRIMARY KEY,
+                 viewed_at INTEGER NOT NULL,
+                 artwork_json TEXT NOT NULL
+             );
+             CREATE INDEX IF NOT EXISTS idx_view_history_at
+                 ON view_history(viewed_at DESC);",
         )?;
         Ok(Self {
             db: Arc::new(Mutex::new(conn)),
@@ -137,6 +156,74 @@ impl QueryPresetStore {
                  created_at = excluded.created_at",
             params![key, val, now],
         )?;
+        Ok(())
+    }
+
+    pub fn get_setting(&self, key: &str) -> AppResult<Option<String>> {
+        let db = self.db.lock().expect("preset sqlite mutex poisoned");
+        let res = db
+            .query_row(
+                "SELECT value FROM app_settings WHERE key = ?1",
+                params![key],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(res)
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> AppResult<()> {
+        let db = self.db.lock().expect("preset sqlite mutex poisoned");
+        db.execute(
+            "INSERT INTO app_settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn record_view_history(&self, artwork: &Artwork, viewed_at: i64) -> AppResult<()> {
+        let json = serde_json::to_string(artwork)
+            .map_err(|e| crate::error::AppError::Other(e.to_string()))?;
+        let db = self.db.lock().expect("preset sqlite mutex poisoned");
+        db.execute(
+            "INSERT INTO view_history (illust_id, viewed_at, artwork_json)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(illust_id) DO UPDATE SET
+                 viewed_at = excluded.viewed_at,
+                 artwork_json = excluded.artwork_json",
+            params![artwork.id as i64, viewed_at, json],
+        )?;
+        // Cap stored history at 1000 most recent entries.
+        db.execute(
+            "DELETE FROM view_history WHERE illust_id NOT IN (
+                 SELECT illust_id FROM view_history ORDER BY viewed_at DESC LIMIT 1000
+             )",
+            [],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_view_history(&self, limit: usize) -> AppResult<Vec<HistoryEntry>> {
+        let db = self.db.lock().expect("preset sqlite mutex poisoned");
+        let mut stmt = db.prepare(
+            "SELECT viewed_at, artwork_json FROM view_history ORDER BY viewed_at DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit as i64], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (viewed_at, json) = row?;
+            if let Ok(artwork) = serde_json::from_str::<Artwork>(&json) {
+                out.push(HistoryEntry { artwork, viewed_at });
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn clear_view_history(&self) -> AppResult<()> {
+        let db = self.db.lock().expect("preset sqlite mutex poisoned");
+        db.execute("DELETE FROM view_history", [])?;
         Ok(())
     }
 }

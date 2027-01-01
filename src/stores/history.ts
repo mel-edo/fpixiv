@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
 import type { Artwork } from "./types";
 
 export type HistoryRange = "all" | "day" | "week" | "month";
@@ -8,30 +9,46 @@ export interface HistoryEntry {
   viewedAt: number; // Unix ms
 }
 
-const STORAGE_KEY = "fpixiv_view_history";
-const MAX_HISTORY_ITEMS = 500;
+const LEGACY_STORAGE_KEY = "fpixiv_view_history";
+const MAX_HISTORY_ITEMS = 1000;
 
-function loadInitialHistory(): HistoryEntry[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-const [historyEntries, setHistoryEntries] = createSignal<HistoryEntry[]>(
-  loadInitialHistory(),
-);
+const [historyEntries, setHistoryEntries] = createSignal<HistoryEntry[]>([]);
 const [historyRange, setHistoryRange] = createSignal<HistoryRange>("all");
 
-function persist(entries: HistoryEntry[]) {
+export async function loadViewHistory() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+    const rows = await invoke<HistoryEntry[]>("get_view_history");
+    if (rows.length > 0) {
+      setHistoryEntries(rows);
+      try {
+        localStorage.removeItem(LEGACY_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
+    // One-time migration from legacy localStorage history if SQLite is empty.
+    const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const valid = parsed.filter(
+          (e): e is HistoryEntry =>
+            Boolean(e?.artwork?.id) && typeof e?.viewedAt === "number",
+        );
+        setHistoryEntries(valid.slice(0, MAX_HISTORY_ITEMS));
+        for (const entry of valid.slice(0, 200)) {
+          void invoke("record_view_history", {
+            artwork: entry.artwork,
+            viewedAt: Math.trunc(entry.viewedAt),
+          });
+        }
+      }
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
+    }
   } catch {
-    // ignore storage quota errors
+    // ignore
   }
 }
 
@@ -39,18 +56,29 @@ export function recordViewHistory(artwork: Artwork) {
   const now = Date.now();
   setHistoryEntries((prev) => {
     const filtered = prev.filter((e) => e.artwork.id !== artwork.id);
-    const next = [{ artwork, viewedAt: now }, ...filtered].slice(
+    return [{ artwork, viewedAt: now }, ...filtered].slice(
       0,
       MAX_HISTORY_ITEMS,
     );
-    persist(next);
-    return next;
+  });
+  void invoke("record_view_history", {
+    artwork,
+    viewedAt: Math.trunc(now),
+  }).catch(() => {
+    // ignore
   });
 }
 
 export function clearViewHistory() {
   setHistoryEntries([]);
-  persist([]);
+  try {
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+  void invoke("clear_view_history").catch(() => {
+    // ignore
+  });
 }
 
 export function filterHistoryByRange(

@@ -34,6 +34,9 @@ pub enum AppError {
 
     #[error("Query syntax error: {0}")]
     QueryParse(String),
+
+    #[error("{0}")]
+    Other(String),
 }
 
 pub type AppResult<T> = Result<T, AppError>;

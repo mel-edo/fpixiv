@@ -107,7 +107,27 @@ impl ImageProxy {
                     return Ok(hit);
                 }
 
-                let resp = client.get(&url_owned).send().await?;
+                let resp = {
+                    let mut last_resp = None;
+                    for attempt in 0..=1u32 {
+                        let r = client.get(&url_owned).send().await?;
+                        let code = r.status().as_u16();
+                        if matches!(code, 429 | 502 | 503) && attempt == 0 {
+                            let delay = r
+                                .headers()
+                                .get(reqwest::header::RETRY_AFTER)
+                                .and_then(|v| v.to_str().ok())
+                                .and_then(|s| s.trim().parse::<u64>().ok())
+                                .map(|s| std::time::Duration::from_secs(s.clamp(1, 5)))
+                                .unwrap_or_else(|| std::time::Duration::from_millis(600));
+                            tokio::time::sleep(delay).await;
+                            continue;
+                        }
+                        last_resp = Some(r);
+                        break;
+                    }
+                    last_resp.expect("loop always produces a response or returns early")
+                };
                 let status = resp.status();
                 if !status.is_success() {
                     return Err(AppError::UpstreamStatus {

@@ -5,6 +5,7 @@ use crate::models::{
     Artwork, AuthStatus, CacheKey, PageUrls, PaginatedArtworks, PaginatedComments, SearchParams,
     SizeTier, Tag,
 };
+use crate::query::presets::HistoryEntry;
 use crate::query::{
     evaluate_artwork, evaluate_meta_item, extract_server_terms, parse_query, ArtworkFilterMeta,
     LocalFilters, QueryPreset,
@@ -283,10 +284,11 @@ pub async fn set_bookmark(
     state: State<'_, AppState>,
     illust_id: u64,
     bookmarked: bool,
+    restrict: Option<String>,
 ) -> Result<(), String> {
     state
         .pixiv
-        .set_bookmark(illust_id, bookmarked)
+        .set_bookmark(illust_id, bookmarked, restrict.as_deref())
         .await
         .map_err(|e| e.to_string())
 }
@@ -393,6 +395,10 @@ pub async fn get_post_cache_status(
 #[tauri::command]
 pub fn set_prefetch_concurrency(state: State<'_, AppState>, concurrency: usize) {
     state.prefetcher.set_concurrency(concurrency);
+    let clamped = state.prefetcher.get_concurrency();
+    let _ = state
+        .presets
+        .set_setting("prefetch_concurrency", &clamped.to_string());
 }
 
 #[tauri::command]
@@ -474,6 +480,9 @@ pub async fn set_l2_max_bytes(
     max_bytes: u64,
 ) -> Result<usize, String> {
     state.proxy.cache.l2.set_max_bytes(max_bytes);
+    let _ = state
+        .presets
+        .set_setting("l2_max_bytes", &max_bytes.to_string());
     state
         .proxy
         .cache
@@ -481,6 +490,31 @@ pub async fn set_l2_max_bytes(
         .evict_if_needed()
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn get_view_history(state: State<'_, AppState>) -> Result<Vec<HistoryEntry>, String> {
+    state
+        .presets
+        .list_view_history(1000)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn record_view_history(
+    state: State<'_, AppState>,
+    artwork: Artwork,
+    viewed_at: i64,
+) -> Result<(), String> {
+    state
+        .presets
+        .record_view_history(&artwork, viewed_at)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn clear_view_history(state: State<'_, AppState>) -> Result<(), String> {
+    state.presets.clear_view_history().map_err(|e| e.to_string())
 }
 
 #[derive(serde::Deserialize)]

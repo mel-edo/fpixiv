@@ -6,9 +6,10 @@ use rand::RngCore;
 use reqwest::Client;
 use serde::Deserialize;
 use sha2::Sha256;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, RwLock};
-use tracing::debug;
+use tracing::{debug, warn};
 use url::Url;
 
 use crate::error::{AppError, AppResult};
@@ -56,6 +57,7 @@ pub struct AuthManager {
     session: RwLock<Option<OAuthSession>>,
     refresh_lock: Mutex<()>,
     pkce_verifier: RwLock<Option<String>>,
+    fallback_path: RwLock<Option<PathBuf>>,
 }
 
 impl AuthManager {
@@ -65,7 +67,18 @@ impl AuthManager {
             session: RwLock::new(None),
             refresh_lock: Mutex::new(()),
             pkce_verifier: RwLock::new(None),
+            fallback_path: RwLock::new(None),
         }
+    }
+
+    /// Configures a local fallback file path (used only when the OS keyring daemon is unavailable).
+    pub async fn set_fallback_path(&self, path: PathBuf) {
+        *self.fallback_path.write().await = Some(path);
+    }
+
+    /// Clears the cached in-memory OAuth session so the next request forces a refresh.
+    pub async fn invalidate_session(&self) {
+        *self.session.write().await = None;
     }
 
     /// Starts an OAuth2 PKCE login flow and returns the Pixiv login URL to open in the user's browser.
@@ -137,7 +150,7 @@ impl AuthManager {
             .parse::<u64>()
             .map_err(|_| AppError::AuthFailed("Invalid user id in OAuth response".into()))?;
 
-        set_secret(KEY_REFRESH_TOKEN, &raw.refresh_token)?;
+        self.store_secret(KEY_REFRESH_TOKEN, &raw.refresh_token).await?;
         *self.pkce_verifier.write().await = None;
         *self.session.write().await = Some(OAuthSession {
             access_token: raw.access_token,
@@ -159,10 +172,10 @@ impl AuthManager {
         if let Some(rt) = refresh_token {
             let trimmed = rt.trim();
             if trimmed.is_empty() {
-                delete_secret(KEY_REFRESH_TOKEN)?;
+                self.remove_secret(KEY_REFRESH_TOKEN).await?;
                 *self.session.write().await = None;
             } else {
-                set_secret(KEY_REFRESH_TOKEN, trimmed)?;
+                self.store_secret(KEY_REFRESH_TOKEN, trimmed).await?;
                 // Invalidate cached session so next request uses the new token.
                 *self.session.write().await = None;
             }
@@ -171,9 +184,9 @@ impl AuthManager {
         if let Some(cookie) = phpsessid {
             let trimmed = cookie.trim();
             if trimmed.is_empty() {
-                delete_secret(KEY_PHPSESSID)?;
+                self.remove_secret(KEY_PHPSESSID).await?;
             } else {
-                set_secret(KEY_PHPSESSID, trimmed)?;
+                self.store_secret(KEY_PHPSESSID, trimmed).await?;
             }
         }
 
@@ -182,27 +195,28 @@ impl AuthManager {
 
     /// Clears all stored credentials from the OS keyring and memory.
     pub async fn clear_credentials(&self) -> AppResult<()> {
-        delete_secret(KEY_REFRESH_TOKEN)?;
-        delete_secret(KEY_PHPSESSID)?;
+        self.remove_secret(KEY_REFRESH_TOKEN).await?;
+        self.remove_secret(KEY_PHPSESSID).await?;
         *self.session.write().await = None;
         Ok(())
     }
 
-    pub fn load_refresh_token(&self) -> AppResult<Option<String>> {
-        get_secret(KEY_REFRESH_TOKEN)
+    pub async fn load_refresh_token(&self) -> AppResult<Option<String>> {
+        self.read_secret(KEY_REFRESH_TOKEN).await
     }
 
-    pub fn load_phpsessid(&self) -> AppResult<Option<String>> {
-        get_secret(KEY_PHPSESSID)
+    pub async fn load_phpsessid(&self) -> AppResult<Option<String>> {
+        self.read_secret(KEY_PHPSESSID).await
     }
 
     pub async fn status(&self) -> AuthStatus {
         let has_refresh_token = self
             .load_refresh_token()
+            .await
             .ok()
             .flatten()
             .is_some();
-        let has_phpsessid = self.load_phpsessid().ok().flatten().is_some();
+        let has_phpsessid = self.load_phpsessid().await.ok().flatten().is_some();
 
         let guard = self.session.read().await;
         match guard.as_ref() {
@@ -247,7 +261,8 @@ impl AuthManager {
         }
 
         let refresh_token = self
-            .load_refresh_token()?
+            .load_refresh_token()
+            .await?
             .ok_or_else(|| AppError::AuthRequired("No Pixiv OAuth refresh token configured".into()))?;
 
         let session = self.exchange_refresh_token(&refresh_token).await?;
@@ -255,7 +270,7 @@ impl AuthManager {
 
         // Persist rotated refresh token if Pixiv issued a new one.
         if session.refresh_token != refresh_token {
-            let _ = set_secret(KEY_REFRESH_TOKEN, &session.refresh_token);
+            let _ = self.store_secret(KEY_REFRESH_TOKEN, &session.refresh_token).await;
         }
 
         *self.session.write().await = Some(session);
@@ -320,6 +335,91 @@ impl AuthManager {
             user_name: raw.user.name,
         })
     }
+
+    async fn store_secret(&self, key: &str, value: &str) -> AppResult<()> {
+        match set_secret(key, value) {
+            Ok(()) => Ok(()),
+            Err(keyring_err) => {
+                let path = self.fallback_path.read().await.clone();
+                if let Some(p) = path {
+                    warn!("Keyring unavailable ({}), using fallback credential file", keyring_err);
+                    return write_fallback_secret(&p, key, Some(value));
+                }
+                Err(keyring_err)
+            }
+        }
+    }
+
+    async fn read_secret(&self, key: &str) -> AppResult<Option<String>> {
+        match get_secret(key) {
+            Ok(Some(v)) => Ok(Some(v)),
+            Ok(None) => {
+                let path = self.fallback_path.read().await.clone();
+                if let Some(p) = path {
+                    return read_fallback_secret(&p, key);
+                }
+                Ok(None)
+            }
+            Err(keyring_err) => {
+                let path = self.fallback_path.read().await.clone();
+                if let Some(p) = path {
+                    warn!("Keyring unavailable ({}), reading fallback credential file", keyring_err);
+                    return read_fallback_secret(&p, key);
+                }
+                Err(keyring_err)
+            }
+        }
+    }
+
+    async fn remove_secret(&self, key: &str) -> AppResult<()> {
+        let kr_res = delete_secret(key);
+        let path = self.fallback_path.read().await.clone();
+        if let Some(p) = path {
+            let _ = write_fallback_secret(&p, key, None);
+        }
+        if let Err(e) = kr_res {
+            if self.fallback_path.read().await.is_none() {
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn read_fallback_map(path: &PathBuf) -> std::collections::HashMap<String, String> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn read_fallback_secret(path: &PathBuf, key: &str) -> AppResult<Option<String>> {
+    let map = read_fallback_map(path);
+    Ok(map.get(key).filter(|v| !v.is_empty()).cloned())
+}
+
+fn write_fallback_secret(path: &PathBuf, key: &str, value: Option<&str>) -> AppResult<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut map = read_fallback_map(path);
+    match value {
+        Some(v) => {
+            map.insert(key.to_owned(), v.to_owned());
+        }
+        None => {
+            map.remove(key);
+        }
+    }
+    let json = serde_json::to_string(&map)
+        .map_err(|e| AppError::Keyring(format!("Failed to serialize fallback credentials: {e}")))?;
+    std::fs::write(path, json)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
 }
 
 /// Extracts the OAuth `code` from either a `pixiv://account/login?code=...` URL or a raw code string.

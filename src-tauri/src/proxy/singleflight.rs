@@ -9,7 +9,37 @@ use tokio_util::sync::CancellationToken;
 use crate::error::{AppError, AppResult};
 use crate::models::CachedImage;
 
-type FlightResult = Result<CachedImage, String>;
+#[derive(Clone, Debug)]
+enum FlightError {
+    UpstreamStatus { status: u16, url: String },
+    Other(String),
+}
+
+impl From<&AppError> for FlightError {
+    fn from(err: &AppError) -> Self {
+        match err {
+            AppError::UpstreamStatus { status, url } => Self::UpstreamStatus {
+                status: *status,
+                url: url.clone(),
+            },
+            other => Self::Other(other.to_string()),
+        }
+    }
+}
+
+impl From<&FlightError> for AppError {
+    fn from(err: &FlightError) -> Self {
+        match err {
+            FlightError::UpstreamStatus { status, url } => AppError::UpstreamStatus {
+                status: *status,
+                url: url.clone(),
+            },
+            FlightError::Other(msg) => AppError::Other(msg.clone()),
+        }
+    }
+}
+
+type FlightResult = Result<CachedImage, FlightError>;
 
 struct FlightEntry {
     rx: watch::Receiver<Option<FlightResult>>,
@@ -96,7 +126,7 @@ impl Singleflight {
                     let result = work().await;
                     let broadcast_val = match &result {
                         Ok(img) => Ok(img.clone()),
-                        Err(e) => Err(e.to_string()),
+                        Err(e) => Err(FlightError::from(e)),
                     };
                     let _ = tx.send(Some(broadcast_val));
                 });
@@ -145,7 +175,7 @@ impl Singleflight {
                 let guard = res.map_err(|_| AppError::SingleflightCancelled)?;
                 match guard.as_ref().expect("wait_for guaranteed Some") {
                     Ok(img) => Ok(img.clone()),
-                    Err(msg) => Err(AppError::InvalidUri(msg.clone())),
+                    Err(err) => Err(AppError::from(err)),
                 }
             }
         }

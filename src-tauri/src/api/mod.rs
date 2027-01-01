@@ -271,14 +271,22 @@ impl PixivClient {
         Ok(raw.into())
     }
 
-    pub async fn set_bookmark(&self, illust_id: u64, bookmarked: bool) -> AppResult<()> {
-        let token = self.auth.get_valid_access_token().await?;
+    pub async fn set_bookmark(
+        &self,
+        illust_id: u64,
+        bookmarked: bool,
+        restrict: Option<&str>,
+    ) -> AppResult<()> {
+        let restrict_val = match restrict {
+            Some("private") => "private",
+            _ => "public",
+        };
         let (path, form) = if bookmarked {
             (
                 "/v2/illust/bookmark/add",
                 vec![
                     ("illust_id", illust_id.to_string()),
-                    ("restrict", "public".to_owned()),
+                    ("restrict", restrict_val.to_owned()),
                 ],
             )
         } else {
@@ -289,25 +297,38 @@ impl PixivClient {
         };
 
         let url = format!("{APP_API_BASE}{path}");
-        let resp = self
-            .client
-            .post(url)
-            .bearer_auth(token)
-            .header("User-Agent", APP_API_USER_AGENT)
-            .header("Accept-Language", "en-US")
-            .form(&form)
-            .send()
-            .await?;
+        for attempt in 0..=2u32 {
+            let token = self.auth.get_valid_access_token().await?;
+            let resp = self
+                .client
+                .post(&url)
+                .bearer_auth(token)
+                .header("User-Agent", APP_API_USER_AGENT)
+                .header("Accept-Language", "en-US")
+                .form(&form)
+                .send()
+                .await?;
 
-        let status = resp.status();
-        if !status.is_success() {
+            let status = resp.status();
+            if status.is_success() {
+                return Ok(());
+            }
+            if status.as_u16() == 401 && attempt == 0 {
+                self.auth.invalidate_session().await;
+                continue;
+            }
+            if matches!(status.as_u16(), 429 | 502 | 503) && attempt < 2 {
+                let delay = retry_delay_from_headers(resp.headers(), attempt);
+                tokio::time::sleep(delay).await;
+                continue;
+            }
             let message = resp.text().await.unwrap_or_default();
             return Err(AppError::ApiError {
                 status: status.as_u16(),
                 message,
             });
         }
-        Ok(())
+        unreachable!()
     }
 
     /// Lazy-loaded comments endpoint with 5-minute in-memory TTL cache.
@@ -334,12 +355,12 @@ impl PixivClient {
 
     /// Tests connectivity using the stored OAuth refresh token (and/or PHPSESSID).
     pub async fn test_connection(&self) -> AppResult<AuthStatus> {
-        if self.auth.load_refresh_token()?.is_some() {
+        if self.auth.load_refresh_token().await?.is_some() {
             let _ = self.auth.get_valid_access_token().await?;
             return Ok(self.auth.status().await);
         }
 
-        if let Some(phpsessid) = self.auth.load_phpsessid()? {
+        if let Some(phpsessid) = self.auth.load_phpsessid().await? {
             let resp = self
                 .client
                 .get("https://www.pixiv.net/ajax/user/extra")
@@ -365,31 +386,56 @@ impl PixivClient {
         T: serde::de::DeserializeOwned,
         Q: serde::Serialize + ?Sized,
     {
-        let token = self.auth.get_valid_access_token().await?;
         let url = format!("{APP_API_BASE}{path}");
+        let mut refreshed_401 = false;
 
-        let resp = self
-            .client
-            .get(url)
-            .bearer_auth(token)
-            .header("User-Agent", APP_API_USER_AGENT)
-            .header("App-OS", "android")
-            .header("App-OS-Version", "11")
-            .header("App-Version", "5.0.234")
-            .header("Accept-Language", "en-US")
-            .query(query)
-            .send()
-            .await?;
+        for attempt in 0..=2u32 {
+            let token = self.auth.get_valid_access_token().await?;
+            let resp = self
+                .client
+                .get(&url)
+                .bearer_auth(token)
+                .header("User-Agent", APP_API_USER_AGENT)
+                .header("App-OS", "android")
+                .header("App-OS-Version", "11")
+                .header("App-Version", "5.0.234")
+                .header("Accept-Language", "en-US")
+                .query(query)
+                .send()
+                .await?;
 
-        let status = resp.status();
-        if !status.is_success() {
+            let status = resp.status();
+            if status.is_success() {
+                return Ok(resp.json().await?);
+            }
+            if status.as_u16() == 401 && !refreshed_401 {
+                refreshed_401 = true;
+                self.auth.invalidate_session().await;
+                continue;
+            }
+            if matches!(status.as_u16(), 429 | 502 | 503) && attempt < 2 {
+                let delay = retry_delay_from_headers(resp.headers(), attempt);
+                tokio::time::sleep(delay).await;
+                continue;
+            }
+
             let message = resp.text().await.unwrap_or_default();
             return Err(AppError::ApiError {
                 status: status.as_u16(),
                 message,
             });
         }
-
-        Ok(resp.json().await?)
+        unreachable!()
     }
+}
+
+fn retry_delay_from_headers(headers: &reqwest::header::HeaderMap, attempt: u32) -> Duration {
+    if let Some(secs) = headers
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok())
+    {
+        return Duration::from_secs(secs.clamp(1, 10));
+    }
+    Duration::from_millis(500 * (attempt as u64 + 1))
 }

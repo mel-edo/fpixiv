@@ -20,6 +20,7 @@ pub struct L2Cache {
     max_bytes: Arc<AtomicU64>,
     total_size_bytes: Arc<AtomicU64>,
     dirty: Arc<AtomicBool>,
+    tmp_seq: Arc<AtomicU64>,
 }
 
 impl L2Cache {
@@ -28,6 +29,16 @@ impl L2Cache {
         std::fs::create_dir_all(cache_dir)?;
         let blobs_dir = cache_dir.join("blobs");
         std::fs::create_dir_all(&blobs_dir)?;
+
+        // Clean up any orphaned .tmp files left behind by an interrupted write.
+        if let Ok(entries) = std::fs::read_dir(&blobs_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) == Some("tmp") {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
 
         let db_path = cache_dir.join("cache_index.sqlite");
         let conn = Connection::open(db_path)?;
@@ -59,6 +70,7 @@ impl L2Cache {
             max_bytes: Arc::new(AtomicU64::new(max_bytes)),
             total_size_bytes: Arc::new(AtomicU64::new(initial_total.max(0) as u64)),
             dirty: Arc::new(AtomicBool::new(false)),
+            tmp_seq: Arc::new(AtomicU64::new(0)),
         })
     }
 
@@ -126,9 +138,11 @@ impl L2Cache {
 
     /// Persists an image blob to disk and records it in SQLite, evicting LRU entries if needed.
     pub async fn put(&self, key: &str, illust_id: u64, image: &CachedImage) -> AppResult<()> {
-        let file_name = format!("{}.bin", sanitize_key(key));
+        let sanitized = sanitize_key(key);
+        let file_name = format!("{sanitized}.bin");
         let full_path = self.blobs_dir.join(&file_name);
-        let tmp_path = self.blobs_dir.join(format!("{}.tmp", sanitize_key(key)));
+        let seq = self.tmp_seq.fetch_add(1, Ordering::Relaxed);
+        let tmp_path = self.blobs_dir.join(format!("{sanitized}.{seq}.tmp"));
 
         tokio::fs::write(&tmp_path, &image.bytes).await?;
         tokio::fs::rename(&tmp_path, &full_path).await?;
@@ -207,59 +221,72 @@ impl L2Cache {
             return Ok(0);
         }
 
-        let (to_delete, evicted_bytes): (Vec<(String, String)>, u64) = {
-            let mut db = self.db.lock().expect("sqlite mutex poisoned");
-            let mut total_u64 = self.total_size_bytes.load(Ordering::Relaxed);
-            if total_u64 <= limit {
-                return Ok(0);
-            }
-
-            let mut victims = Vec::new();
-            let mut freed = 0u64;
-            {
-                let mut stmt = db.prepare(
-                    "SELECT key, file_path, size_bytes FROM cache_entries
-                     ORDER BY (
-                         last_accessed_at + CASE
-                             WHEN key LIKE '%_medium' AND key NOT LIKE '%_square_medium' THEN 43200000000000
-                             WHEN key LIKE '%_large' THEN 21600000000000
-                             WHEN key LIKE '%_square_medium' THEN 3600000000000
-                             ELSE 0
-                         END
-                     ) ASC",
-                )?;
-                let rows = stmt.query_map([], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, i64>(2)?,
-                    ))
-                })?;
-
-                for row in rows {
-                    if total_u64 <= limit {
-                        break;
-                    }
-                    let (k, path, sz) = row?;
-                    let sz_u64 = sz.max(0) as u64;
-                    victims.push((k, path));
-                    total_u64 = total_u64.saturating_sub(sz_u64);
-                    freed = freed.saturating_add(sz_u64);
-                }
-            }
-
-            if !victims.is_empty() {
-                let tx = db.transaction()?;
-                {
-                    let mut del = tx.prepare("DELETE FROM cache_entries WHERE key = ?1")?;
-                    for (k, _) in &victims {
-                        del.execute(params![k])?;
-                    }
-                }
-                tx.commit()?;
-            }
-            (victims, freed)
+        // For real caches (>= 1 MiB), evict down to 95% of limit so subsequent writes
+        // don't re-trigger a full SQLite scan on every single image put.
+        let target_limit = if limit >= 1024 * 1024 {
+            limit.saturating_mul(95) / 100
+        } else {
+            limit
         };
+
+        let db_arc = Arc::clone(&self.db);
+        let total_arc = Arc::clone(&self.total_size_bytes);
+        let (to_delete, evicted_bytes): (Vec<(String, String)>, u64) =
+            tokio::task::spawn_blocking(move || -> AppResult<(Vec<(String, String)>, u64)> {
+                let mut db = db_arc.lock().expect("sqlite mutex poisoned");
+                let mut total_u64 = total_arc.load(Ordering::Relaxed);
+                if total_u64 <= limit {
+                    return Ok((Vec::new(), 0));
+                }
+
+                let mut victims = Vec::new();
+                let mut freed = 0u64;
+                {
+                    let mut stmt = db.prepare(
+                        "SELECT key, file_path, size_bytes FROM cache_entries
+                         ORDER BY (
+                             last_accessed_at + CASE
+                                 WHEN key LIKE '%_medium' AND key NOT LIKE '%_square_medium' THEN 43200000000000
+                                 WHEN key LIKE '%_large' THEN 21600000000000
+                                 WHEN key LIKE '%_square_medium' THEN 3600000000000
+                                 ELSE 0
+                             END
+                         ) ASC",
+                    )?;
+                    let rows = stmt.query_map([], |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, i64>(2)?,
+                        ))
+                    })?;
+
+                    for row in rows {
+                        if total_u64 <= target_limit {
+                            break;
+                        }
+                        let (k, path, sz) = row?;
+                        let sz_u64 = sz.max(0) as u64;
+                        victims.push((k, path));
+                        total_u64 = total_u64.saturating_sub(sz_u64);
+                        freed = freed.saturating_add(sz_u64);
+                    }
+                }
+
+                if !victims.is_empty() {
+                    let tx = db.transaction()?;
+                    {
+                        let mut del = tx.prepare("DELETE FROM cache_entries WHERE key = ?1")?;
+                        for (k, _) in &victims {
+                            del.execute(params![k])?;
+                        }
+                    }
+                    tx.commit()?;
+                }
+                Ok((victims, freed))
+            })
+            .await
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))??;
 
         if evicted_bytes > 0 {
             self.sub_total_bytes(evicted_bytes);

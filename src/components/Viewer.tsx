@@ -145,6 +145,7 @@ export function Viewer(props: ViewerProps) {
     if (flipCleanupTimer !== undefined) clearTimeout(flipCleanupTimer);
     if (heartPopTimer !== undefined) clearTimeout(heartPopTimer);
     if (hScrollTimer !== undefined) clearTimeout(hScrollTimer);
+    if (toastTimer !== undefined) clearTimeout(toastTimer);
   });
 
   // Trigger FLIP grow animation once when opening from a grid thumbnail.

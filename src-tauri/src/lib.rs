@@ -15,6 +15,8 @@ use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
 use api::PixivClient;
+use cache::l1::DEFAULT_L1_MAX_BYTES;
+use cache::l2::DEFAULT_L2_MAX_BYTES;
 use cache::TwoTierCache;
 use prefetch::{PrefetchManager, DEFAULT_PREFETCH_CONCURRENCY};
 use proxy::client::build_http_client;
@@ -71,15 +73,6 @@ pub fn run() {
                 }
             });
 
-            let cache_dir = app
-                .path()
-                .app_cache_dir()
-                .expect("failed to resolve app cache dir")
-                .join("images");
-
-            let cache = TwoTierCache::with_defaults(&cache_dir)
-                .expect("failed to initialize L1/L2 image cache");
-
             let data_dir = app
                 .path()
                 .app_data_dir()
@@ -87,12 +80,42 @@ pub fn run() {
             let presets = QueryPresetStore::open(&data_dir.join("queries.sqlite"))
                 .expect("failed to initialize query presets store");
 
+            tauri::async_runtime::block_on(
+                pixiv_client
+                    .auth
+                    .set_fallback_path(data_dir.join("credentials.json")),
+            );
+
+            let saved_l2_max = presets
+                .get_setting("l2_max_bytes")
+                .ok()
+                .flatten()
+                .and_then(|s| s.parse::<u64>().ok())
+                .filter(|&b| b >= 1024 * 1024 * 1024)
+                .unwrap_or(DEFAULT_L2_MAX_BYTES);
+
+            let saved_concurrency = presets
+                .get_setting("prefetch_concurrency")
+                .ok()
+                .flatten()
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(DEFAULT_PREFETCH_CONCURRENCY);
+
+            let cache_dir = app
+                .path()
+                .app_cache_dir()
+                .expect("failed to resolve app cache dir")
+                .join("images");
+
+            let cache = TwoTierCache::new(&cache_dir, DEFAULT_L1_MAX_BYTES, saved_l2_max)
+                .expect("failed to initialize L1/L2 image cache");
+
             let cancel_token = CancellationToken::new();
             cache.spawn_eviction_worker(Duration::from_secs(60), cancel_token.clone());
             cache.spawn_startup_warmup(40);
 
             let proxy = Arc::new(ImageProxy::new(http_client, cache));
-            let prefetcher = PrefetchManager::new(Arc::clone(&proxy), DEFAULT_PREFETCH_CONCURRENCY);
+            let prefetcher = PrefetchManager::new(Arc::clone(&proxy), saved_concurrency);
             let app_handle = app.handle().clone();
             prefetcher.set_progress_callback(Arc::new(move |evt| {
                 let _ = app_handle.emit("prefetch-progress", evt);
@@ -155,6 +178,9 @@ pub fn run() {
             commands::get_l2_max_bytes,
             commands::set_l2_max_bytes,
             commands::download_original_pages,
+            commands::get_view_history,
+            commands::record_view_history,
+            commands::clear_view_history,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

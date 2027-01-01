@@ -22,9 +22,11 @@ import { Viewer } from "./components/Viewer";
 import { VirtualGrid } from "./components/VirtualGrid";
 import { authStatus, refreshAuthStatus } from "./stores/auth";
 import {
+  type BookmarkRestrict,
   type FeedMode,
   type RankingMode,
   applyPendingHomeFeed,
+  bookmarkRestrict,
   feedCrossfade,
   feedError,
   feedForceRefreshing,
@@ -40,6 +42,7 @@ import {
   preloadProgress,
   rankingMode,
   rawArtworks,
+  setBookmarkRestrict,
   setRankingMode,
   toggleBookmark,
 } from "./stores/feed";
@@ -48,6 +51,7 @@ import {
   type HistoryRange,
   clearViewHistory,
   historyRange,
+  loadViewHistory,
   setHistoryRange,
 } from "./stores/history";
 import { activeArtwork, openArtwork } from "./stores/viewer";
@@ -151,7 +155,7 @@ export function App() {
     window.addEventListener("keydown", onKeyDown);
     onCleanup(() => window.removeEventListener("keydown", onKeyDown));
 
-    await Promise.all([refreshAuthStatus(), loadPresets()]);
+    await Promise.all([refreshAuthStatus(), loadPresets(), loadViewHistory()]);
     if (authStatus().has_refresh_token) {
       void loadFeed("recommended");
     }
@@ -280,6 +284,21 @@ export function App() {
               />
             </Show>
 
+            <Show when={feedMode() === "bookmarks"}>
+              <Dropdown
+                value={bookmarkRestrict()}
+                onChange={(val) => {
+                  setBookmarkRestrict(val as BookmarkRestrict);
+                  void loadFeed("bookmarks");
+                }}
+                title="Bookmark visibility"
+                options={[
+                  { value: "public", label: "Public" },
+                  { value: "private", label: "Private" },
+                ]}
+              />
+            </Show>
+
             <Show when={feedMode() === "history"}>
               <div class="flex items-center gap-2">
                 <Dropdown
@@ -387,84 +406,103 @@ export function App() {
           </button>
         </Show>
 
+        <div
+          class="relative flex flex-1 flex-col min-h-0 transition-opacity duration-150 ease-out motion-reduce:transition-none"
+          classList={{
+            "opacity-50 pointer-events-none":
+              feedLoading() && rawArtworks().length > 0,
+            "opacity-100": !feedLoading() || rawArtworks().length === 0,
+            "invisible pointer-events-none":
+              filteredArtworks().length === 0 ||
+              feedForceRefreshing() ||
+              (feedLoading() &&
+                !(
+                  (rawArtworks().length > 0 && filteredArtworks().length > 0) ||
+                  !initialImagesReady()
+                )),
+          }}
+        >
+          <For each={gridLayers()}>
+            {(layer) => (
+              <div
+                class="absolute inset-0 flex flex-col bg-neutral-950 transition-opacity duration-300 ease-out motion-reduce:transition-none"
+                classList={{
+                  "opacity-100": layer.visible(),
+                  "opacity-0": !layer.visible(),
+                  "pointer-events-none": layer.frozen() !== null,
+                }}
+              >
+                <VirtualGrid
+                  artworks={layer.frozen() ?? filteredArtworks()}
+                  onSelect={(art, rect) =>
+                    openArtwork(
+                      art,
+                      0,
+                      false,
+                      rect
+                        ? {
+                            left: rect.left,
+                            top: rect.top,
+                            width: rect.width,
+                            height: rect.height,
+                          }
+                        : null,
+                    )
+                  }
+                  onToggleBookmark={(art) => void toggleBookmark(art)}
+                  onLoadMore={() => void loadMoreFeed()}
+                  loadingMore={layer.frozen() === null && feedLoadingMore()}
+                />
+              </div>
+            )}
+          </For>
+        </div>
+
+        <Show
+          when={
+            feedForceRefreshing() ||
+            (feedLoading() &&
+              !(
+                (rawArtworks().length > 0 && filteredArtworks().length > 0) ||
+                !initialImagesReady()
+              )) ||
+            (filteredArtworks().length === 0 &&
+              (feedLoadingMore() ||
+                (rawArtworks().length > 0 && Boolean(nextOffset()))))
+          }
+        >
+          <div class="absolute inset-0 flex flex-col">
+            <FeedLoader />
+          </div>
+        </Show>
+
         <Show
           when={
             !feedForceRefreshing() &&
-            (!feedLoading() || (rawArtworks().length > 0 && filteredArtworks().length > 0) || !initialImagesReady()) &&
-            !(
-              filteredArtworks().length === 0 &&
-              (feedLoadingMore() || (rawArtworks().length > 0 && Boolean(nextOffset())))
-            )
+            !feedLoading() &&
+            filteredArtworks().length === 0 &&
+            !feedLoadingMore() &&
+            !(rawArtworks().length > 0 && Boolean(nextOffset()))
           }
-          fallback={<FeedLoader />}
         >
-          <Show
-            when={filteredArtworks().length > 0}
-            fallback={
-              <div class="flex flex-1 flex-col items-center justify-center gap-3 text-center p-6">
-                <p class="text-sm text-neutral-400">
-                  {feedMode() === "history"
-                    ? "No view history yet."
-                    : authStatus().has_refresh_token
-                      ? "No artworks match your current feed or filter."
-                      : "Connect your Pixiv OAuth refresh token to start browsing."}
-                </p>
-                <Show when={!authStatus().has_refresh_token}>
-                  <button
-                    type="button"
-                    onClick={() => setAuthOpen(true)}
-                    class="rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-400"
-                  >
-                    Configure Pixiv Auth
-                  </button>
-                </Show>
-              </div>
-            }
-          >
-            <div
-              class="relative flex flex-1 flex-col min-h-0 transition-opacity duration-150 ease-out motion-reduce:transition-none"
-              classList={{
-                "opacity-50 pointer-events-none":
-                  feedLoading() && rawArtworks().length > 0,
-                "opacity-100": !feedLoading() || rawArtworks().length === 0,
-              }}
-            >
-              <For each={gridLayers()}>
-                {(layer) => (
-                  <div
-                    class="absolute inset-0 flex flex-col bg-neutral-950 transition-opacity duration-300 ease-out motion-reduce:transition-none"
-                    classList={{
-                      "opacity-100": layer.visible(),
-                      "opacity-0": !layer.visible(),
-                      "pointer-events-none": layer.frozen() !== null,
-                    }}
-                  >
-                    <VirtualGrid
-                      artworks={layer.frozen() ?? filteredArtworks()}
-                      onSelect={(art, rect) =>
-                        openArtwork(
-                          art,
-                          0,
-                          false,
-                          rect
-                            ? {
-                                left: rect.left,
-                                top: rect.top,
-                                width: rect.width,
-                                height: rect.height,
-                              }
-                            : null,
-                        )
-                      }
-                      onToggleBookmark={(art) => void toggleBookmark(art)}
-                      onLoadMore={() => void loadMoreFeed()}
-                      loadingMore={layer.frozen() === null && feedLoadingMore()}
-                    />
-                  </div>
-                )}
-              </For>
-            </div>
-          </Show>
+          <div class="absolute inset-0 flex flex-1 flex-col items-center justify-center gap-3 text-center p-6">
+            <p class="text-sm text-neutral-400">
+              {feedMode() === "history"
+                ? "No view history yet."
+                : authStatus().has_refresh_token
+                  ? "No artworks match your current feed or filter."
+                  : "Connect your Pixiv OAuth refresh token to start browsing."}
+            </p>
+            <Show when={!authStatus().has_refresh_token}>
+              <button
+                type="button"
+                onClick={() => setAuthOpen(true)}
+                class="rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-400"
+              >
+                Configure Pixiv Auth
+              </button>
+            </Show>
+          </div>
         </Show>
       </div>
 
