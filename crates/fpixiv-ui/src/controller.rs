@@ -1016,13 +1016,16 @@ impl Controller {
                     match result {
                         Ok(page) => {
                             let seen: HashSet<u64> = state.raw_artworks.iter().map(|a| a.id).collect();
-                            let fresh: Vec<Artwork> = page
+                            let mut fresh: Vec<Artwork> = page
                                 .items
                                 .into_iter()
                                 .filter(|a| !seen.contains(&a.id))
                                 .collect();
+                            if state.sort_mode == fpixiv_core::models::SearchSort::PopularDesc {
+                                fresh.sort_by(|a, b| b.total_bookmarks.cmp(&a.total_bookmarks));
+                            }
                             self.warm_top_thumbnails(&fresh);
-                            state.raw_artworks.extend(fresh);
+                            state.raw_artworks.extend(fresh.iter().cloned());
                             state.next_offset = page.next_offset.clone();
                             state.set_cached_feed(
                                 cache_key,
@@ -1031,7 +1034,29 @@ impl Controller {
                                     next_offset: page.next_offset,
                                 },
                             );
-                            state.recompute_filtered();
+                            if state.sort_mode == fpixiv_core::models::SearchSort::PopularDesc {
+                                // Append newly loaded popular-sorted items below already-visible cards
+                                // so scrolling never shuffles items at the top of the feed.
+                                let ast = parse_query(&state.query_text).ok();
+                                for art in fresh {
+                                    if state.is_blacklisted(&art) {
+                                        continue;
+                                    }
+                                    let passes = match ast {
+                                        Some(ref node) => fpixiv_core::query::evaluate_artwork(
+                                            node,
+                                            &art,
+                                            &state.local_filters,
+                                        ),
+                                        None => true,
+                                    };
+                                    if passes {
+                                        state.filtered_artworks.push(art);
+                                    }
+                                }
+                            } else {
+                                state.recompute_filtered();
+                            }
                         }
                         Err(msg) => {
                             state.query_error = Some((msg, Instant::now()));
