@@ -10,7 +10,7 @@ use crate::theme::{
     BG_BASE, BG_SURFACE, BORDER_LIGHT, INDIGO_300, SKY_400, SKY_500, TEXT_MUTED, TEXT_PRIMARY,
     TEXT_SECONDARY,
 };
-use crate::ui::icons::paint_split_row;
+use crate::ui::icons::{paint_close_x, paint_split_row};
 
 pub fn render_tag_builder(
     ui: &mut egui::Ui,
@@ -123,6 +123,7 @@ pub fn render_tag_builder(
         let input_w = (total_w - filters_w - 64.0 - 28.0).max(200.0);
         let edit_id = egui::Id::new("main_search_input");
 
+        let has_query = !state.query_text.is_empty();
         let count_text = has_count.then(|| {
             format!(
                 "{}/{}",
@@ -130,7 +131,9 @@ pub fn render_tag_builder(
                 state.raw_artworks.len()
             )
         });
-        let text_w = (input_w - 20.0 - if has_count { 58.0 } else { 0.0 }).max(120.0);
+        let right_reserve =
+            if has_count { 56.0 } else { 0.0 } + if has_query { 24.0 } else { 0.0 };
+        let text_w = (input_w - 20.0 - right_reserve).max(120.0);
 
         let box_inner_w = (input_w - 20.0).max(160.0);
         let frame_resp = egui::Frame::none()
@@ -167,14 +170,58 @@ pub fn render_tag_builder(
 
         let resp = frame_resp.inner;
         let anchor_rect = frame_resp.response.rect;
+        let mut right_x = anchor_rect.max.x - 10.0;
         if let Some(ref cnt) = count_text {
-            ui.painter().text(
-                Pos2::new(anchor_rect.max.x - 10.0, anchor_rect.center().y),
+            let g = ui.painter().text(
+                Pos2::new(right_x, anchor_rect.center().y),
                 Align2::RIGHT_CENTER,
                 cnt,
                 FontId::monospace(11.0),
                 TEXT_MUTED,
             );
+            right_x -= g.width() + 8.0;
+        }
+        if has_query {
+            let x_center = Pos2::new(right_x - 8.0, anchor_rect.center().y);
+            let x_rect = Rect::from_center_size(x_center, Vec2::splat(18.0));
+            let x_resp = ui.interact(x_rect, ui.id().with("search_clear_x"), Sense::click());
+            ui.painter().circle_filled(
+                x_center,
+                8.5,
+                if x_resp.hovered() {
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 36)
+                } else {
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 16)
+                },
+            );
+            paint_close_x(
+                ui.painter(),
+                x_center,
+                3.2,
+                if x_resp.hovered() {
+                    Color32::WHITE
+                } else {
+                    TEXT_SECONDARY
+                },
+            );
+            if x_resp.hovered() {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if x_resp.on_hover_text("Clear search").clicked() {
+                state.query_text.clear();
+                state.query_changed_at = None;
+                state.filter_dirty_at = None;
+                state.ac_open = false;
+                state.ac_idx = -1;
+                state.query_error = None;
+                state.query_focus_requested = true;
+                if state.feed_mode == FeedMode::Search || !state.last_submitted_query.is_empty() {
+                    state.last_submitted_query.clear();
+                    ctrl.load_feed(state, Some(FeedMode::Recommended), false, false);
+                } else {
+                    state.recompute_filtered();
+                }
+            }
         }
 
         if state.query_focus_requested {
