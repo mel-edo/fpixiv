@@ -802,7 +802,7 @@ impl Controller {
             state.ac_run_id
         };
 
-        let alias = self.core.presets.lookup_alias(&trimmed).ok().flatten();
+        let alias: Option<String> = None;
         let lower_q = trimmed.to_ascii_lowercase();
         let local_matches: Vec<fpixiv_core::models::Tag> = state
             .tag_translations
@@ -822,7 +822,7 @@ impl Controller {
             let (ac_res, related) = tokio::join!(
                 core.pixiv.autocomplete_tags(&trimmed),
                 async {
-                    if alias.is_none() && is_ascii {
+                    if is_ascii {
                         core.pixiv.fetch_related_search_tags(&trimmed).await
                     } else {
                         Vec::new()

@@ -177,6 +177,36 @@ impl PixivClient {
 
         if let Some(body) = raw.body {
             let translations = body.tag_translation;
+
+            // Prioritize Japanese tags whose English translation matches the typed query
+            let mut tr_matches: Vec<(bool, String, String)> = translations
+                .iter()
+                .filter_map(|(jp, t)| {
+                    let en = t.en.as_deref()?.trim();
+                    if en.is_empty() || en.eq_ignore_ascii_case(jp) {
+                        return None;
+                    }
+                    let en_lower = en.to_ascii_lowercase();
+                    if en_lower == cache_key {
+                        Some((true, jp.clone(), en.to_owned()))
+                    } else if en_lower.starts_with(&cache_key) || en_lower.contains(&cache_key) {
+                        Some((false, jp.clone(), en.to_owned()))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            tr_matches.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+            for (_, jp, en) in tr_matches {
+                let norm = jp.trim().to_ascii_lowercase();
+                if !norm.is_empty() && seen.insert(norm) {
+                    out.push(Tag {
+                        name: jp,
+                        translated_name: Some(en),
+                    });
+                }
+            }
+
             for tag in body.related_tags {
                 let norm = tag.trim().to_ascii_lowercase();
                 if !norm.is_empty() && seen.insert(norm) {
