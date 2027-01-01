@@ -610,6 +610,55 @@ pub fn render_settings_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Co
         );
         ui.add_space(6.0);
 
+        let bl_total = state.bl_suggestions.len() + state.bl_related.len();
+        let bl_visible = state.bl_open && bl_total > 0;
+        let mut bl_pick_idx: Option<usize> = None;
+        if bl_visible {
+            ctx.input_mut(|i| {
+                if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
+                    state.bl_idx = if state.bl_idx + 1 >= bl_total as i32 {
+                        0
+                    } else {
+                        state.bl_idx + 1
+                    };
+                } else if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
+                    state.bl_idx = if state.bl_idx <= 0 {
+                        bl_total as i32 - 1
+                    } else {
+                        state.bl_idx - 1
+                    };
+                } else if state.bl_idx >= 0
+                    && i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                {
+                    bl_pick_idx = Some(state.bl_idx as usize);
+                } else if i.consume_key(egui::Modifiers::NONE, egui::Key::Escape) {
+                    state.bl_open = false;
+                    state.bl_idx = -1;
+                }
+            });
+        }
+        if let Some(idx) = bl_pick_idx {
+            let picked = if idx < state.bl_suggestions.len() {
+                Some(state.bl_suggestions[idx].name.clone())
+            } else {
+                state
+                    .bl_related
+                    .get(idx - state.bl_suggestions.len())
+                    .map(|t| t.name.clone())
+            };
+            if let Some(name) = picked {
+                let t = name.to_lowercase();
+                if !state.blacklisted_tags.contains(&t) {
+                    state.blacklisted_tags.push(t);
+                    ctrl.save_blacklist(state);
+                    state.recompute_filtered();
+                }
+                state.bl_input.clear();
+                state.bl_open = false;
+                state.bl_idx = -1;
+            }
+        }
+
         let mut bl_anchor_rect = Rect::NOTHING;
         ui.horizontal(|ui| {
             let input_w = (ui.available_width() - 62.0).max(140.0);
@@ -692,16 +741,18 @@ pub fn render_settings_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Co
                         })
                         .show(ui, |ui| {
                             ui.set_width(popup_w);
+                            let mut row_i = 0i32;
                             for tag in state.bl_suggestions.clone() {
+                                let selected = state.bl_idx == row_i;
                                 let (row_rect, row_resp) = ui.allocate_exact_size(
                                     Vec2::new(popup_w, 24.0),
                                     Sense::click(),
                                 );
-                                if row_resp.hovered() {
+                                if selected || row_resp.hovered() {
                                     ui.painter().rect_filled(
                                         row_rect,
                                         Rounding::same(4.0),
-                                        Color32::from_rgba_unmultiplied(14, 165, 233, 45),
+                                        Color32::from_rgba_unmultiplied(14, 165, 233, 50),
                                     );
                                     ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                                 }
@@ -724,6 +775,51 @@ pub fn render_settings_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Co
                                     }
                                     state.bl_input.clear();
                                     state.bl_open = false;
+                                    state.bl_idx = -1;
+                                }
+                                row_i += 1;
+                            }
+
+                            if !state.bl_related.is_empty() {
+                                ui.add_space(2.0);
+                                ui.separator();
+                                ui.label(RichText::new("RELATED").size(10.0).color(TEXT_MUTED));
+                                for rel in state.bl_related.clone() {
+                                    let selected = state.bl_idx == row_i;
+                                    let (row_rect, row_resp) = ui.allocate_exact_size(
+                                        Vec2::new(popup_w, 24.0),
+                                        Sense::click(),
+                                    );
+                                    if selected || row_resp.hovered() {
+                                        ui.painter().rect_filled(
+                                            row_rect,
+                                            Rounding::same(4.0),
+                                            Color32::from_rgba_unmultiplied(14, 165, 233, 50),
+                                        );
+                                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    }
+                                    paint_split_row(
+                                        ui.painter(),
+                                        row_rect,
+                                        6.0,
+                                        &format!("#{}", rel.name),
+                                        crate::theme::INDIGO_300,
+                                        rel.translated_name.as_deref(),
+                                        TEXT_SECONDARY,
+                                        11.5,
+                                    );
+                                    if row_resp.clicked() {
+                                        let t = rel.name.to_lowercase();
+                                        if !state.blacklisted_tags.contains(&t) {
+                                            state.blacklisted_tags.push(t);
+                                            ctrl.save_blacklist(state);
+                                            state.recompute_filtered();
+                                        }
+                                        state.bl_input.clear();
+                                        state.bl_open = false;
+                                        state.bl_idx = -1;
+                                    }
+                                    row_i += 1;
                                 }
                             }
                         });
