@@ -91,6 +91,7 @@ pub fn render_tag_builder(
             state.ac_idx = -1;
             state.query_focus_requested = true;
             state.query_changed_at = Some(Instant::now());
+            state.query_changed_at = Some(Instant::now());
             state.filter_dirty_at = Some(Instant::now());
         }
     }
@@ -416,6 +417,7 @@ pub fn render_tag_builder(
                                             replace_trailing_token(&mut state.query_text, alias);
                                             state.ac_open = false;
                                             state.query_focus_requested = true;
+                                            state.query_changed_at = Some(Instant::now());
                                         }
                                         row_i += 1;
                                     }
@@ -434,6 +436,7 @@ pub fn render_tag_builder(
                                             replace_trailing_token(&mut state.query_text, &tag.name);
                                             state.ac_open = false;
                                             state.query_focus_requested = true;
+                                            state.query_changed_at = Some(Instant::now());
                                         }
                                         row_i += 1;
                                     }
@@ -456,6 +459,7 @@ pub fn render_tag_builder(
                                                 replace_trailing_token(&mut state.query_text, &rel.name);
                                                 state.ac_open = false;
                                                 state.query_focus_requested = true;
+                                                state.query_changed_at = Some(Instant::now());
                                             }
                                             row_i += 1;
                                         }
@@ -565,7 +569,11 @@ pub fn render_tag_builder(
             } else if state.query_text != state.last_submitted_query
                 && fpixiv_core::query::parse_query(&state.query_text).is_ok()
             {
+                let trimmed = state.query_text.trim().to_owned();
                 state.last_submitted_query = state.query_text.clone();
+                if !trimmed.is_empty() {
+                    record_recent_search(state, ctrl, &trimmed);
+                }
                 ctrl.load_feed(state, Some(FeedMode::Search), true, false);
             }
         } else {
@@ -583,20 +591,24 @@ pub fn render_tag_builder(
         } else {
             state.query_text = expanded;
             state.last_submitted_query = state.query_text.clone();
-            let display = build_recent_display(state, &trimmed);
-            state.recent_searches.retain(|r| r.query != trimmed);
-            state.recent_searches.insert(
-                0,
-                RecentSearch {
-                    query: trimmed,
-                    display,
-                },
-            );
-            state.recent_searches.truncate(12);
-            ctrl.save_recent_searches(state);
+            record_recent_search(state, ctrl, &trimmed);
             ctrl.load_feed(state, Some(FeedMode::Search), true, true);
         }
     }
+}
+
+fn record_recent_search(state: &mut UiState, ctrl: &Controller, trimmed: &str) {
+    let display = build_recent_display(state, trimmed);
+    state.recent_searches.retain(|r| r.query != trimmed);
+    state.recent_searches.insert(
+        0,
+        RecentSearch {
+            query: trimmed.to_owned(),
+            display,
+        },
+    );
+    state.recent_searches.truncate(12);
+    ctrl.save_recent_searches(state);
 }
 
 fn solid_checkbox(ui: &mut egui::Ui, ctx: &egui::Context, checked: &mut bool, label: &str) -> bool {
