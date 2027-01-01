@@ -440,6 +440,14 @@ impl Controller {
         if let Some(ref mut active) = state.viewer.active_artwork {
             update(active);
         }
+        if let Some(ref mut rel) = state.viewer.related {
+            for a in &mut rel.items {
+                update(a);
+            }
+        }
+        for a in &mut state.viewer.queue {
+            update(a);
+        }
     }
 
     pub fn open_artwork(
