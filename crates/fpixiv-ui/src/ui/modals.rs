@@ -726,6 +726,7 @@ pub fn render_settings_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Co
         {
             let popup_pos = Pos2::new(bl_anchor_rect.min.x, bl_anchor_rect.max.y + 6.0);
             let popup_w = (bl_anchor_rect.width() - 12.0).max(200.0);
+            let max_popup_h = (ctx.screen_rect().max.y - popup_pos.y - 20.0).clamp(110.0, 240.0);
             egui::Area::new(egui::Id::new("blacklist_ac_popup"))
                 .order(egui::Order::Tooltip)
                 .constrain(false)
@@ -744,87 +745,92 @@ pub fn render_settings_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Co
                         })
                         .show(ui, |ui| {
                             ui.set_width(popup_w);
-                            let mut row_i = 0i32;
-                            for tag in state.bl_suggestions.clone() {
-                                let selected = state.bl_idx == row_i;
-                                let (row_rect, row_resp) = ui.allocate_exact_size(
-                                    Vec2::new(popup_w, 24.0),
-                                    Sense::click(),
-                                );
-                                if selected || row_resp.hovered() {
-                                    ui.painter().rect_filled(
-                                        row_rect,
-                                        Rounding::same(4.0),
-                                        Color32::from_rgba_unmultiplied(14, 165, 233, 50),
-                                    );
-                                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                                }
-                                paint_split_row(
-                                    ui.painter(),
-                                    row_rect,
-                                    6.0,
-                                    &format!("#{}", tag.name),
-                                    SKY_400,
-                                    tag.translated_name.as_deref(),
-                                    TEXT_SECONDARY,
-                                    11.5,
-                                );
-                                if row_resp.clicked() {
-                                    let t = tag.name.to_lowercase();
-                                    if !state.blacklisted_tags.contains(&t) {
-                                        state.blacklisted_tags.push(t);
-                                        ctrl.save_blacklist(state);
-                                        state.recompute_filtered();
-                                    }
-                                    state.bl_input.clear();
-                                    state.bl_open = false;
-                                    state.bl_idx = -1;
-                                }
-                                row_i += 1;
-                            }
-
-                            if !state.bl_related.is_empty() {
-                                ui.add_space(2.0);
-                                ui.separator();
-                                ui.label(RichText::new("RELATED").size(10.0).color(TEXT_MUTED));
-                                for rel in state.bl_related.clone() {
-                                    let selected = state.bl_idx == row_i;
-                                    let (row_rect, row_resp) = ui.allocate_exact_size(
-                                        Vec2::new(popup_w, 24.0),
-                                        Sense::click(),
-                                    );
-                                    if selected || row_resp.hovered() {
-                                        ui.painter().rect_filled(
-                                            row_rect,
-                                            Rounding::same(4.0),
-                                            Color32::from_rgba_unmultiplied(14, 165, 233, 50),
+                            egui::ScrollArea::vertical()
+                                .id_salt("blacklist_ac_scroll")
+                                .max_height(max_popup_h)
+                                .show(ui, |ui| {
+                                    let mut row_i = 0i32;
+                                    for tag in state.bl_suggestions.clone() {
+                                        let selected = state.bl_idx == row_i;
+                                        let (row_rect, row_resp) = ui.allocate_exact_size(
+                                            Vec2::new(popup_w, 24.0),
+                                            Sense::click(),
                                         );
-                                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                                    }
-                                    paint_split_row(
-                                        ui.painter(),
-                                        row_rect,
-                                        6.0,
-                                        &format!("#{}", rel.name),
-                                        crate::theme::INDIGO_300,
-                                        rel.translated_name.as_deref(),
-                                        TEXT_SECONDARY,
-                                        11.5,
-                                    );
-                                    if row_resp.clicked() {
-                                        let t = rel.name.to_lowercase();
-                                        if !state.blacklisted_tags.contains(&t) {
-                                            state.blacklisted_tags.push(t);
-                                            ctrl.save_blacklist(state);
-                                            state.recompute_filtered();
+                                        if selected || row_resp.hovered() {
+                                            ui.painter().rect_filled(
+                                                row_rect,
+                                                Rounding::same(4.0),
+                                                Color32::from_rgba_unmultiplied(14, 165, 233, 50),
+                                            );
+                                            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                                         }
-                                        state.bl_input.clear();
-                                        state.bl_open = false;
-                                        state.bl_idx = -1;
+                                        paint_split_row(
+                                            ui.painter(),
+                                            row_rect,
+                                            6.0,
+                                            &format!("#{}", tag.name),
+                                            SKY_400,
+                                            tag.translated_name.as_deref(),
+                                            TEXT_SECONDARY,
+                                            11.5,
+                                        );
+                                        if row_resp.clicked() {
+                                            let t = tag.name.to_lowercase();
+                                            if !state.blacklisted_tags.contains(&t) {
+                                                state.blacklisted_tags.push(t);
+                                                ctrl.save_blacklist(state);
+                                                state.recompute_filtered();
+                                            }
+                                            state.bl_input.clear();
+                                            state.bl_open = false;
+                                            state.bl_idx = -1;
+                                        }
+                                        row_i += 1;
                                     }
-                                    row_i += 1;
-                                }
-                            }
+
+                                    if !state.bl_related.is_empty() {
+                                        ui.add_space(2.0);
+                                        ui.separator();
+                                        ui.label(RichText::new("RELATED").size(10.0).color(TEXT_MUTED));
+                                        for rel in state.bl_related.clone() {
+                                            let selected = state.bl_idx == row_i;
+                                            let (row_rect, row_resp) = ui.allocate_exact_size(
+                                                Vec2::new(popup_w, 24.0),
+                                                Sense::click(),
+                                            );
+                                            if selected || row_resp.hovered() {
+                                                ui.painter().rect_filled(
+                                                    row_rect,
+                                                    Rounding::same(4.0),
+                                                    Color32::from_rgba_unmultiplied(14, 165, 233, 50),
+                                                );
+                                                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                                            }
+                                            paint_split_row(
+                                                ui.painter(),
+                                                row_rect,
+                                                6.0,
+                                                &format!("#{}", rel.name),
+                                                crate::theme::INDIGO_300,
+                                                rel.translated_name.as_deref(),
+                                                TEXT_SECONDARY,
+                                                11.5,
+                                            );
+                                            if row_resp.clicked() {
+                                                let t = rel.name.to_lowercase();
+                                                if !state.blacklisted_tags.contains(&t) {
+                                                    state.blacklisted_tags.push(t);
+                                                    ctrl.save_blacklist(state);
+                                                    state.recompute_filtered();
+                                                }
+                                                state.bl_input.clear();
+                                                state.bl_open = false;
+                                                state.bl_idx = -1;
+                                            }
+                                            row_i += 1;
+                                        }
+                                    }
+                                });
                         });
                 });
         }

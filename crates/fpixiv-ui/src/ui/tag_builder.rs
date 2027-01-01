@@ -322,6 +322,7 @@ pub fn render_tag_builder(
         if ac_visible {
             let popup_pos = Pos2::new(anchor_rect.min.x, anchor_rect.max.y + 6.0);
             let popup_w = (anchor_rect.width() - 12.0).max(220.0);
+            let max_popup_h = (ctx.screen_rect().max.y - popup_pos.y - 20.0).clamp(140.0, 320.0);
             egui::Area::new(egui::Id::new("search_ac_popup"))
                 .order(egui::Order::Foreground)
                 .constrain(false)
@@ -334,66 +335,71 @@ pub fn render_tag_builder(
                         .inner_margin(6.0)
                         .show(ui, |ui| {
                             ui.set_width(popup_w);
-                            let mut row_i = 0i32;
+                            egui::ScrollArea::vertical()
+                                .id_salt("search_ac_scroll")
+                                .max_height(max_popup_h)
+                                .show(ui, |ui| {
+                                    let mut row_i = 0i32;
 
-                            if let Some(ref alias) = state.ac_alias.clone() {
-                                let selected = state.ac_idx == row_i;
-                                if draw_ac_row(
-                                    ui,
-                                    popup_w,
-                                    selected,
-                                    &format!("Alias -> #{alias}"),
-                                    None,
-                                    SKY_400,
-                                    ("ac_alias", row_i),
-                                ) {
-                                    replace_trailing_token(&mut state.query_text, alias);
-                                    state.ac_open = false;
-                                    state.query_focus_requested = true;
-                                }
-                                row_i += 1;
-                            }
-
-                            for tag in state.ac_suggestions.clone() {
-                                let selected = state.ac_idx == row_i;
-                                if draw_ac_row(
-                                    ui,
-                                    popup_w,
-                                    selected,
-                                    &format!("#{}", tag.name),
-                                    tag.translated_name.as_deref(),
-                                    SKY_400,
-                                    ("ac_tag", row_i),
-                                ) {
-                                    replace_trailing_token(&mut state.query_text, &tag.name);
-                                    state.ac_open = false;
-                                    state.query_focus_requested = true;
-                                }
-                                row_i += 1;
-                            }
-
-                            if !state.ac_related.is_empty() {
-                                ui.add_space(3.0);
-                                ui.separator();
-                                ui.label(RichText::new("RELATED").size(10.0).color(TEXT_MUTED));
-                                for rel in state.ac_related.clone() {
-                                    let selected = state.ac_idx == row_i;
-                                    if draw_ac_row(
-                                        ui,
-                                        popup_w,
-                                        selected,
-                                        &format!("#{}", rel.name),
-                                        rel.translated_name.as_deref(),
-                                        INDIGO_300,
-                                        ("ac_rel", row_i),
-                                    ) {
-                                        replace_trailing_token(&mut state.query_text, &rel.name);
-                                        state.ac_open = false;
-                                        state.query_focus_requested = true;
+                                    if let Some(ref alias) = state.ac_alias.clone() {
+                                        let selected = state.ac_idx == row_i;
+                                        if draw_ac_row(
+                                            ui,
+                                            popup_w,
+                                            selected,
+                                            &format!("Alias -> #{alias}"),
+                                            None,
+                                            SKY_400,
+                                            ("ac_alias", row_i),
+                                        ) {
+                                            replace_trailing_token(&mut state.query_text, alias);
+                                            state.ac_open = false;
+                                            state.query_focus_requested = true;
+                                        }
+                                        row_i += 1;
                                     }
-                                    row_i += 1;
-                                }
-                            }
+
+                                    for tag in state.ac_suggestions.clone() {
+                                        let selected = state.ac_idx == row_i;
+                                        if draw_ac_row(
+                                            ui,
+                                            popup_w,
+                                            selected,
+                                            &format!("#{}", tag.name),
+                                            tag.translated_name.as_deref(),
+                                            SKY_400,
+                                            ("ac_tag", row_i),
+                                        ) {
+                                            replace_trailing_token(&mut state.query_text, &tag.name);
+                                            state.ac_open = false;
+                                            state.query_focus_requested = true;
+                                        }
+                                        row_i += 1;
+                                    }
+
+                                    if !state.ac_related.is_empty() {
+                                        ui.add_space(3.0);
+                                        ui.separator();
+                                        ui.label(RichText::new("RELATED").size(10.0).color(TEXT_MUTED));
+                                        for rel in state.ac_related.clone() {
+                                            let selected = state.ac_idx == row_i;
+                                            if draw_ac_row(
+                                                ui,
+                                                popup_w,
+                                                selected,
+                                                &format!("#{}", rel.name),
+                                                rel.translated_name.as_deref(),
+                                                INDIGO_300,
+                                                ("ac_rel", row_i),
+                                            ) {
+                                                replace_trailing_token(&mut state.query_text, &rel.name);
+                                                state.ac_open = false;
+                                                state.query_focus_requested = true;
+                                            }
+                                            row_i += 1;
+                                        }
+                                    }
+                                });
                         });
                 });
         } else if recent_visible {
