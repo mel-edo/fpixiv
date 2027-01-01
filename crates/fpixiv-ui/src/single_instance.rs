@@ -67,6 +67,7 @@ pub fn start_instance_listener(
         return;
     };
     let _ = std::fs::write(&port_path, local_addr.port().to_string());
+    register_linux_deep_link();
 
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
@@ -96,6 +97,32 @@ pub fn start_instance_listener(
                     ctx.request_repaint();
                 }
             }
+        }
+    });
+}
+
+fn register_linux_deep_link() {
+    #[cfg(target_os = "linux")]
+    std::thread::spawn(|| {
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
+        let Some(base) = directories::BaseDirs::new() else {
+            return;
+        };
+        let apps_dir = base.data_local_dir().join("applications");
+        if std::fs::create_dir_all(&apps_dir).is_err() {
+            return;
+        }
+        let desktop_path = apps_dir.join("fpixiv-native.desktop");
+        let content = format!(
+            "[Desktop Entry]\nType=Application\nName=fpixiv\nExec=\"{}\" %u\nTerminal=false\nNoDisplay=true\nMimeType=x-scheme-handler/pixiv;\n",
+            exe.display()
+        );
+        if std::fs::write(&desktop_path, content).is_ok() {
+            let _ = std::process::Command::new("xdg-mime")
+                .args(["default", "fpixiv-native.desktop", "x-scheme-handler/pixiv"])
+                .status();
         }
     });
 }

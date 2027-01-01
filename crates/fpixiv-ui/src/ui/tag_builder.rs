@@ -292,12 +292,8 @@ pub fn render_tag_builder(
                         .changed();
                 });
 
-            changed |= ui
-                .checkbox(&mut state.local_filters.exact_tag_match, "Exact")
-                .changed();
-            changed |= ui
-                .checkbox(&mut state.local_filters.hide_ai, "Hide AI")
-                .changed();
+            changed |= solid_checkbox(ui, ctx, &mut state.local_filters.exact_tag_match, "Exact");
+            changed |= solid_checkbox(ui, ctx, &mut state.local_filters.hide_ai, "Hide AI");
 
             if changed || sort_changed {
                 state.auto_paginate_count = 0;
@@ -516,6 +512,61 @@ pub fn render_tag_builder(
             ctrl.save_recent_searches(state);
             ctrl.load_feed(state, Some(FeedMode::Search), true, true);
         }
+    }
+}
+
+fn solid_checkbox(ui: &mut egui::Ui, ctx: &egui::Context, checked: &mut bool, label: &str) -> bool {
+    let id = ui.id().with(("solid_cb", label));
+    let anim = ctx.animate_bool(id, *checked);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), FontId::proportional(12.0), TEXT_PRIMARY);
+    let total_w = 16.0 + 6.0 + galley.size().x;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(total_w, 24.0), Sense::click());
+
+    let box_rect = Rect::from_center_size(
+        Pos2::new(rect.min.x + 8.0, rect.center().y),
+        Vec2::splat(15.0),
+    );
+    let border_col = if *checked || resp.hovered() {
+        SKY_400
+    } else {
+        BORDER_LIGHT
+    };
+    ui.painter()
+        .rect(box_rect, Rounding::same(4.0), BG_BASE, Stroke::new(1.5, border_col));
+
+    if anim > 0.01 {
+        let fill_rect = box_rect.shrink((1.0 - anim) * 4.5 + 1.5);
+        let fill_col = Color32::from_rgba_unmultiplied(
+            SKY_500.r(),
+            SKY_500.g(),
+            SKY_500.b(),
+            (anim * 255.0).round() as u8,
+        );
+        ui.painter()
+            .rect_filled(fill_rect, Rounding::same(2.5), fill_col);
+    }
+
+    let text_col = if *checked || resp.hovered() {
+        Color32::WHITE
+    } else {
+        TEXT_PRIMARY
+    };
+    ui.painter().galley(
+        Pos2::new(rect.min.x + 22.0, rect.center().y - galley.size().y * 0.5),
+        galley,
+        text_col,
+    );
+
+    if resp.hovered() {
+        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if resp.clicked() {
+        *checked = !*checked;
+        true
+    } else {
+        false
     }
 }
 
