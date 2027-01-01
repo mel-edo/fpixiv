@@ -557,15 +557,32 @@ impl eframe::App for FpixivApp {
                             } else {
                                 (1.0 - fade_in) * 6.0
                             };
+                            let welcome_text =
+                                if is_logged_in { "Welcome back" } else { "Welcome" };
+                            let welcome_pos = center + Vec2::new(0.0, slide_y);
+                            let welcome_font = egui::FontId::proportional(25.0);
+                            // Crisp semibold weight pass over egui's default proportional font
                             ui.painter().text(
-                                center + Vec2::new(0.0, slide_y),
+                                welcome_pos + Vec2::new(0.65, 0.0),
                                 Align2::CENTER_CENTER,
-                                if is_logged_in { "Welcome back" } else { "Welcome" },
-                                egui::FontId::proportional(22.0),
+                                welcome_text,
+                                welcome_font.clone(),
                                 Color32::from_rgba_unmultiplied(
-                                    229,
-                                    229,
-                                    229,
+                                    248,
+                                    248,
+                                    248,
+                                    (w_alpha * 0.55 * 255.0) as u8,
+                                ),
+                            );
+                            ui.painter().text(
+                                welcome_pos,
+                                Align2::CENTER_CENTER,
+                                welcome_text,
+                                welcome_font,
+                                Color32::from_rgba_unmultiplied(
+                                    248,
+                                    248,
+                                    248,
                                     (w_alpha * 255.0) as u8,
                                 ),
                             );
