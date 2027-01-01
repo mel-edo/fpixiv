@@ -1011,13 +1011,45 @@ fn render_metadata_sidebar(
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
                     for tag in &art.tags {
-                        let label = match &tag.translated_name {
-                            Some(tr) => format!("#{} ({})", tag.name, tr),
-                            None => format!("#{}", tag.name),
-                        };
+                        let tr_opt = tag
+                            .translated_name
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case(&tag.name))
+                            .map(str::to_owned)
+                            .or_else(|| {
+                                if !tag.name.is_ascii() {
+                                    ctrl.core.presets.lookup_alias(&tag.name).ok().flatten()
+                                } else {
+                                    None
+                                }
+                            });
+
+                        let mut job = egui::text::LayoutJob::default();
+                        job.append(
+                            &format!("#{}", tag.name),
+                            0.0,
+                            egui::TextFormat {
+                                font_id: egui::FontId::proportional(11.0),
+                                color: TEXT_PRIMARY,
+                                ..Default::default()
+                            },
+                        );
+                        if let Some(ref tr) = tr_opt {
+                            job.append(
+                                &format!(" ({tr})"),
+                                0.0,
+                                egui::TextFormat {
+                                    font_id: egui::FontId::proportional(11.0),
+                                    color: TEXT_SECONDARY,
+                                    ..Default::default()
+                                },
+                            );
+                        }
+
                         if ui
                             .add(
-                                egui::Button::new(RichText::new(label).size(11.0).color(TEXT_PRIMARY))
+                                egui::Button::new(job)
                                     .fill(BG_ELEVATED)
                                     .stroke(Stroke::new(1.0, BORDER_LIGHT))
                                     .rounding(Rounding::same(6.0)),
