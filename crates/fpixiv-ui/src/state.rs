@@ -285,6 +285,7 @@ pub struct UiState {
     pub l2_max_gib: u64,
 
     pub feed_mode: FeedMode,
+    pub feed_scroll_seq: u64,
     pub ranking_mode: RankingMode,
     pub bookmark_restrict: BookmarkRestrict,
     pub sort_mode: SearchSort,
@@ -367,6 +368,7 @@ impl Default for UiState {
             l2_max_gib: 5,
 
             feed_mode: FeedMode::Recommended,
+            feed_scroll_seq: 0,
             ranking_mode: RankingMode::Day,
             bookmark_restrict: BookmarkRestrict::Public,
             sort_mode: SearchSort::DateDesc,

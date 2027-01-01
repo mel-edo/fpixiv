@@ -363,6 +363,7 @@ impl eframe::App for FpixivApp {
                         ui,
                         ctx,
                         &artworks,
+                        self.state.feed_scroll_seq,
                         self.state.ui_zoom,
                         250.0,
                         self.state.feed_loading_more && self.state.next_offset.is_some(),

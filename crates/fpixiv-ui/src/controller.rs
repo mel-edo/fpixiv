@@ -157,6 +157,7 @@ impl Controller {
         explicit_submit: bool,
     ) {
         state.active_feed_req_id = state.active_feed_req_id.wrapping_add(1);
+        state.feed_scroll_seq = state.feed_scroll_seq.wrapping_add(1);
         let req_id = state.active_feed_req_id;
         let target_mode = mode.unwrap_or(state.feed_mode);
         state.feed_mode = target_mode;
@@ -373,6 +374,7 @@ impl Controller {
             return;
         };
         state.feed_mode = FeedMode::Recommended;
+        state.feed_scroll_seq = state.feed_scroll_seq.wrapping_add(1);
         state.set_cached_feed("recommended".to_owned(), pending.clone());
         state.raw_artworks = pending.items;
         state.next_offset = pending.next_offset;

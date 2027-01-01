@@ -54,6 +54,7 @@ pub fn render_masonry_grid(
     ui: &mut egui::Ui,
     ctx: &egui::Context,
     artworks: &[Artwork],
+    scroll_seq: u64,
     ui_zoom: f32,
     target_card_width: f32,
     loading_more: bool,
@@ -72,7 +73,7 @@ pub fn render_masonry_grid(
         compute_masonry_layout(artworks, cols, col_width, loading_more);
 
     egui::ScrollArea::vertical()
-        .id_salt("main_masonry_scroll")
+        .id_salt(("main_masonry_scroll", scroll_seq))
         .auto_shrink([false, false])
         .show_viewport(ui, |ui, viewport| {
             action = draw_masonry_viewport(
