@@ -96,6 +96,7 @@ pub fn render_viewer(
             } else {
                 state.viewer.scale = 2.0;
                 state.viewer.pan = Vec2::ZERO;
+                state.viewer.scroll_to_top = true;
             }
         }
         if toggle_quality {
@@ -223,19 +224,34 @@ pub fn render_viewer(
                             } else {
                                 "Original"
                             };
+                            let qual_text_col = if !is_orig {
+                                TEXT_PRIMARY
+                            } else if orig_ready {
+                                EMERALD_400
+                            } else {
+                                AMBER_300
+                            };
+                            let qual_fill = if !is_orig {
+                                BG_SURFACE
+                            } else if orig_ready {
+                                Color32::from_rgba_unmultiplied(52, 211, 153, 35)
+                            } else {
+                                Color32::from_rgba_unmultiplied(245, 158, 11, 35)
+                            };
+                            let qual_stroke = if !is_orig {
+                                BORDER_LIGHT
+                            } else if orig_ready {
+                                EMERALD_400
+                            } else {
+                                AMBER_500
+                            };
                             if ui
                                 .add(
                                     egui::Button::new(
-                                        RichText::new(qual_label)
-                                            .size(12.0)
-                                            .color(if is_orig { AMBER_300 } else { TEXT_PRIMARY }),
+                                        RichText::new(qual_label).size(12.0).color(qual_text_col),
                                     )
-                                    .fill(if is_orig {
-                                        Color32::from_rgba_unmultiplied(245, 158, 11, 35)
-                                    } else {
-                                        BG_SURFACE
-                                    })
-                                    .stroke(Stroke::new(1.0, if is_orig { AMBER_500 } else { BORDER_LIGHT })),
+                                    .fill(qual_fill)
+                                    .stroke(Stroke::new(1.0, qual_stroke)),
                                 )
                                 .clicked()
                             {
@@ -310,6 +326,14 @@ pub fn render_viewer(
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             ui.set_width(stage_w);
+                            if state.viewer.scroll_to_top {
+                                state.viewer.scroll_to_top = false;
+                                let top_rect = Rect::from_min_size(
+                                    ui.min_rect().min,
+                                    Vec2::new(1.0, 1.0),
+                                );
+                                ui.scroll_to_rect(top_rect, Some(egui::Align::TOP));
+                            }
                             let stage_h = if state.viewer.scale > 1.0 {
                                 (body_h - 12.0).max(320.0)
                             } else {
@@ -513,15 +537,22 @@ pub fn render_viewer(
                 );
             }
 
-            // Save Toast
+            // Save Toast with smooth fade-in and fade-out
             if let Some((ref title, ref folder, is_err, started)) = state.viewer.toast.clone() {
-                if started.elapsed().as_secs_f32() < 4.0 {
-                    let toast_pos = Pos2::new(screen.center().x, screen.max.y - 44.0);
+                let elapsed = started.elapsed().as_secs_f32();
+                let duration = 4.0f32;
+                if elapsed < duration {
+                    let fade_in = (elapsed / 0.18).clamp(0.0, 1.0);
+                    let fade_out = ((duration - elapsed) / 0.25).clamp(0.0, 1.0);
+                    let t_alpha = fade_in.min(fade_out);
+                    if t_alpha < 1.0 {
+                        ctx.request_repaint();
+                    }
                     egui::Area::new(egui::Id::new("viewer_save_toast"))
                         .order(egui::Order::Foreground)
                         .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -20.0))
                         .show(ctx, |ui| {
-                            let _ = toast_pos;
+                            ui.multiply_opacity(t_alpha);
                             egui::Frame::none()
                                 .fill(BG_SURFACE)
                                 .stroke(Stroke::new(1.0, if is_err { ROSE_500 } else { EMERALD_400 }))
@@ -605,6 +636,7 @@ fn render_single_or_hstrip_stage(
         } else {
             state.viewer.scale = 2.0;
             state.viewer.pan = Vec2::ZERO;
+            state.viewer.scroll_to_top = true;
         }
     }
     if state.viewer.scale > 1.0 && stage_resp.dragged() {

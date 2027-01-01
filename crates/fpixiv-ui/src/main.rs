@@ -388,13 +388,22 @@ impl eframe::App for FpixivApp {
         // Sticky Up Next Queue
         render_up_next_queue(ctx, &mut self.state, &self.ctrl, &mut self.textures);
 
-        // Query Syntax Error Toast
+        // Query / Auth Error Toast with smooth fade-in and fade-out
         if let Some((ref err, started)) = self.state.query_error.clone() {
-            if started.elapsed().as_secs_f32() < 3.5 {
+            let elapsed = started.elapsed().as_secs_f32();
+            let duration = 3.5f32;
+            if elapsed < duration {
+                let fade_in = (elapsed / 0.18).clamp(0.0, 1.0);
+                let fade_out = ((duration - elapsed) / 0.25).clamp(0.0, 1.0);
+                let t_alpha = fade_in.min(fade_out);
+                if t_alpha < 1.0 {
+                    ctx.request_repaint();
+                }
                 egui::Area::new(egui::Id::new("query_syntax_toast"))
                     .order(egui::Order::Foreground)
                     .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -20.0))
                     .show(ctx, |ui| {
+                        ui.multiply_opacity(t_alpha);
                         egui::Frame::none()
                             .fill(Color32::from_rgb(69, 10, 10))
                             .stroke(Stroke::new(1.0, theme::ROSE_500))
