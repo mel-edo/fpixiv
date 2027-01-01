@@ -224,6 +224,13 @@ impl Controller {
             }
         }
 
+        if target_mode == FeedMode::Search && !explicit_submit {
+            if let Err(err) = parse_query(&state.query_text) {
+                let _ = err;
+                return;
+            }
+        }
+
         state.auto_paginate_count = 0;
         state.feed_loading = true;
         state.feed_force_refreshing = force_refresh;

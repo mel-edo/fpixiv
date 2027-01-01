@@ -116,7 +116,7 @@ pub fn paint_download_all(painter: &Painter, center: Pos2, color: Color32) {
 }
 
 pub fn paint_heart(painter: &Painter, center: Pos2, radius: f32, filled: bool, color: Color32) {
-    let pts = [
+    let pts = vec![
         center + Vec2::new(0.0, radius * 0.85),
         center + Vec2::new(-radius * 0.95, -radius * 0.05),
         center + Vec2::new(-radius * 0.55, -radius * 0.72),
@@ -124,12 +124,12 @@ pub fn paint_heart(painter: &Painter, center: Pos2, radius: f32, filled: bool, c
         center + Vec2::new(radius * 0.55, -radius * 0.72),
         center + Vec2::new(radius * 0.95, -radius * 0.05),
     ];
+    let mut closed = pts.clone();
+    closed.push(pts[0]);
     if filled {
-        painter.add(egui::Shape::convex_polygon(pts.to_vec(), color, Stroke::NONE));
+        painter.add(egui::Shape::convex_polygon(pts, color, Stroke::new(1.2, color)));
     } else {
-        let mut closed = pts.to_vec();
-        closed.push(pts[0]);
-        painter.add(egui::Shape::line(closed, Stroke::new(1.6, color)));
+        painter.add(egui::Shape::line(closed, Stroke::new(1.5, color)));
     }
 }
 

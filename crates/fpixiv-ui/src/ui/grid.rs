@@ -398,19 +398,18 @@ fn draw_masonry_viewport(
             let heart_resp =
                 ui.interact(heart_rect, ui.id().with(("heart", art.id)), Sense::click());
 
-            let pop_scale = runtime
-                .heart_pops
-                .get(&art.id)
-                .map(|t| {
-                    let e = t.elapsed().as_secs_f32();
-                    if e < 0.19 {
-                        ctx.request_repaint();
-                        1.0 + 0.25 * (1.0 - (e / 0.19 - 0.5).abs() * 2.0)
-                    } else {
-                        1.0
-                    }
-                })
-                .unwrap_or(1.0);
+            let pop_scale = if let Some(t) = runtime.heart_pops.get(&art.id) {
+                let e = t.elapsed().as_secs_f32();
+                if e < 0.22 {
+                    ctx.request_repaint();
+                    1.0 + 0.20 * (std::f32::consts::PI * (e / 0.22)).sin()
+                } else {
+                    runtime.heart_pops.remove(&art.id);
+                    1.0
+                }
+            } else {
+                1.0
+            };
 
             let bg = if art.is_bookmarked {
                 Color32::from_rgba_unmultiplied(ROSE_500.r(), ROSE_500.g(), ROSE_500.b(), ha)

@@ -143,6 +143,14 @@ impl eframe::App for FpixivApp {
         self.ctrl.process_events(&mut self.state, &mut self.rx);
         self.handle_global_shortcuts(ctx);
 
+        // Boost vertical scroll speed so mouse-wheel scrolling feels responsive on high-refresh displays
+        // without affecting Ctrl+Scroll zoom in the viewer.
+        ctx.input_mut(|i| {
+            if !i.modifiers.ctrl && !i.modifiers.command {
+                i.smooth_scroll_delta.y *= 2.8;
+            }
+        });
+
         // Auto-paginate filtered feeds if fewer than 24 items remain visible
         if !self.state.raw_artworks.is_empty()
             && self.state.filtered_artworks.len() < 24

@@ -411,7 +411,9 @@ pub fn render_tag_builder(
                     state.last_submitted_query.clear();
                     ctrl.load_feed(state, Some(FeedMode::Recommended), false, false);
                 }
-            } else if state.query_text != state.last_submitted_query {
+            } else if state.query_text != state.last_submitted_query
+                && fpixiv_core::query::parse_query(&state.query_text).is_ok()
+            {
                 state.last_submitted_query = state.query_text.clone();
                 ctrl.load_feed(state, Some(FeedMode::Search), true, false);
             }

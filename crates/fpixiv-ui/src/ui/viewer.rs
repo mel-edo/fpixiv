@@ -338,12 +338,12 @@ pub fn render_viewer(
                                 }
                             }
 
-                            // Inline Related Artworks below stage with symmetric horizontal padding
+                            // Inline Related Artworks below stage with generous clickable gutters to exit viewer
                             ui.add_space(16.0);
                             ui.separator();
                             ui.add_space(10.0);
-                            let rel_pad = 24.0f32;
-                            let rel_w = (stage_w - rel_pad * 2.0).max(240.0);
+                            let rel_pad = (stage_w * 0.11).clamp(56.0, 160.0);
+                            let rel_w = (stage_w - rel_pad * 2.0).max(260.0);
                             ui.horizontal(|ui| {
                                 ui.add_space(rel_pad + 16.0);
                                 ui.label(
@@ -365,9 +365,11 @@ pub fn render_viewer(
                             let rel_exhausted =
                                 state.viewer.related.as_ref().is_some_and(|r| r.exhausted);
 
+                            let mut close_from_gutter = false;
                             if !rel_items.is_empty() {
-                                ui.horizontal(|ui| {
-                                    ui.add_space(rel_pad);
+                                ui.horizontal_top(|ui| {
+                                    let (_, left_gutter) =
+                                        ui.allocate_exact_size(Vec2::new(rel_pad, 260.0), Sense::click());
                                     ui.allocate_ui(Vec2::new(rel_w, 0.0), |ui| {
                                         ui.set_width(rel_w);
                                         if let Some(act) = render_masonry_grid_inline(
@@ -398,14 +400,53 @@ pub fn render_viewer(
                                             }
                                         }
                                     });
+                                    let (_, right_gutter) =
+                                        ui.allocate_exact_size(Vec2::new(rel_pad, 260.0), Sense::click());
+                                    if state.viewer.scale <= 1.0
+                                        && (left_gutter.clicked() || right_gutter.clicked())
+                                    {
+                                        close_from_gutter = true;
+                                    }
                                 });
                             } else if rel_loading {
-                                ui.centered_and_justified(|ui| {
-                                    ui.label(
-                                        RichText::new("Loading related artworks...")
-                                            .color(TEXT_SECONDARY),
+                                // Static skeleton placeholders while related artworks load
+                                ui.add_space(8.0);
+                                ui.horizontal_top(|ui| {
+                                    let (_, left_gutter) =
+                                        ui.allocate_exact_size(Vec2::new(rel_pad, 240.0), Sense::click());
+                                    let cols = ((rel_w / 220.0).floor() as usize).clamp(2, 5);
+                                    let gap = 12.0;
+                                    let card_w = (rel_w - gap * (cols as f32 - 1.0)) / cols as f32;
+                                    let (skel_rect, _) = ui.allocate_exact_size(
+                                        Vec2::new(rel_w, (card_w * 1.25).round() + 16.0),
+                                        Sense::hover(),
                                     );
+                                    for c in 0..cols {
+                                        let r = Rect::from_min_size(
+                                            Pos2::new(
+                                                skel_rect.min.x + c as f32 * (card_w + gap),
+                                                skel_rect.min.y + 8.0,
+                                            ),
+                                            Vec2::new(card_w, (card_w * 1.25).round()),
+                                        );
+                                        ui.painter().rect(
+                                            r,
+                                            Rounding::same(8.0),
+                                            BG_SURFACE,
+                                            Stroke::new(1.0, BORDER),
+                                        );
+                                    }
+                                    let (_, right_gutter) =
+                                        ui.allocate_exact_size(Vec2::new(rel_pad, 240.0), Sense::click());
+                                    if state.viewer.scale <= 1.0
+                                        && (left_gutter.clicked() || right_gutter.clicked())
+                                    {
+                                        close_from_gutter = true;
+                                    }
                                 });
+                            }
+                            if close_from_gutter {
+                                ctrl.close_viewer(state);
                             }
                             if rel_exhausted {
                                 ui.centered_and_justified(|ui| {
