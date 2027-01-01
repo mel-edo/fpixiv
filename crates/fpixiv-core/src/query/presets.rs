@@ -60,6 +60,17 @@ impl QueryPresetStore {
              CREATE INDEX IF NOT EXISTS idx_view_history_at
                  ON view_history(viewed_at DESC);",
         )?;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        for (en, jp) in [("kirara", "綺良々")] {
+            let _ = conn.execute(
+                "INSERT OR IGNORE INTO tag_aliases (english_term, jp_tag, created_at)
+                 VALUES (?1, ?2, ?3)",
+                params![en, jp, now],
+            );
+        }
         Ok(Self {
             db: Arc::new(Mutex::new(conn)),
         })

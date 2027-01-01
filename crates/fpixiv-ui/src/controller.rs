@@ -803,6 +803,17 @@ impl Controller {
         };
 
         let alias = self.core.presets.lookup_alias(&trimmed).ok().flatten();
+        let lower_q = trimmed.to_ascii_lowercase();
+        let local_matches: Vec<fpixiv_core::models::Tag> = state
+            .tag_translations
+            .iter()
+            .filter(|(_, tr)| tr.to_ascii_lowercase().starts_with(&lower_q))
+            .take(3)
+            .map(|(jp, tr)| fpixiv_core::models::Tag {
+                name: jp.clone(),
+                translated_name: Some(tr.clone()),
+            })
+            .collect();
         let is_ascii = trimmed.is_ascii();
         let core = Arc::clone(&self.core);
         let tx = self.tx.clone();
@@ -819,6 +830,11 @@ impl Controller {
                 }
             );
             let mut autocomplete = ac_res.unwrap_or_default();
+            for lm in local_matches {
+                if !autocomplete.iter().any(|t| t.name == lm.name) {
+                    autocomplete.insert(0, lm);
+                }
+            }
             // Fill any missing translated_name on autocomplete tags from related tag translations
             for tag in &mut autocomplete {
                 if tag.translated_name.is_none() {

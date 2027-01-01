@@ -204,6 +204,16 @@ impl eframe::App for FpixivApp {
             self.ctrl.load_more_feed(&mut self.state);
         }
 
+        if self.state.feed_loading
+            || self.state.feed_loading_more
+            || self.state.auth_loading
+            || self.state.viewer.ugoira_loading
+            || self.state.viewer.related.as_ref().is_some_and(|r| r.loading)
+            || self.state.viewer.comments.as_ref().is_some_and(|c| c.loading)
+        {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
+
         // Crossfade alpha animation on feed swaps
         if let Some(started) = self.state.crossfade_start {
             let t = (started.elapsed().as_secs_f32() / 0.25).clamp(0.0, 1.0);

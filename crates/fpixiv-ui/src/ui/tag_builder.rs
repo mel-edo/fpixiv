@@ -89,10 +89,17 @@ pub fn render_tag_builder(
         });
     }
 
+    let edit_id = egui::Id::new("main_search_input");
+
     if ctrl_backspace {
-        delete_last_tag(&mut state.query_text);
+        let cursor_chars = egui::TextEdit::load_state(ctx, edit_id)
+            .and_then(|s| s.cursor.char_range())
+            .map(|r| r.primary.index)
+            .unwrap_or_else(|| state.query_text.chars().count());
+        let new_cursor = delete_tag_before_cursor(&mut state.query_text, cursor_chars);
         state.query_focus_requested = true;
         state.query_select_all_requested = false;
+        state.query_cursor_requested = Some(new_cursor);
         state.query_changed_at = Some(Instant::now());
         state.filter_dirty_at = Some(Instant::now());
         if state.query_text.trim().is_empty() && state.feed_mode == FeedMode::Search {
@@ -144,7 +151,6 @@ pub fn render_tag_builder(
             && (!state.query_text.trim().is_empty() || state.active_filter_count() > 0);
         let filters_w = 556.0 + if state.active_filter_count() > 0 { 56.0 } else { 0.0 };
         let input_w = (total_w - filters_w - 64.0 - 28.0).max(160.0);
-        let edit_id = egui::Id::new("main_search_input");
 
         let has_query = !state.query_text.is_empty();
         let count_text = has_count.then(|| {
@@ -250,6 +256,7 @@ pub fn render_tag_builder(
 
         if state.query_focus_requested {
             let select_all = state.query_select_all_requested;
+            let cursor_override = state.query_cursor_requested.take();
             state.query_focus_requested = false;
             state.query_select_all_requested = false;
             resp.request_focus();
@@ -261,7 +268,8 @@ pub fn render_tag_builder(
                         egui::text::CCursor::new(len),
                     )
                 } else {
-                    egui::text::CCursorRange::one(egui::text::CCursor::new(len))
+                    let pos = cursor_override.unwrap_or(len).min(len);
+                    egui::text::CCursorRange::one(egui::text::CCursor::new(pos))
                 };
                 te_state.cursor.set_char_range(Some(range));
                 te_state.store(ctx, resp.id);
@@ -827,32 +835,49 @@ fn replace_trailing_token(query: &mut String, replacement: &str) {
     }
 }
 
-fn delete_last_tag(query: &mut String) {
-    let trimmed = query.trim_end();
-    if trimmed.is_empty() {
-        query.clear();
-        return;
-    }
-    if trimmed.ends_with('"') {
+fn delete_tag_before_cursor(query: &mut String, cursor_chars: usize) -> usize {
+    let total_chars = query.chars().count();
+    let clamped = cursor_chars.min(total_chars);
+    let byte_split = query
+        .char_indices()
+        .nth(clamped)
+        .map(|(i, _)| i)
+        .unwrap_or(query.len());
+
+    let before = &query[..byte_split];
+    let after = &query[byte_split..];
+
+    let trimmed = before.trim_end();
+    let new_before = if trimmed.is_empty() {
+        String::new()
+    } else if trimmed.ends_with('"') {
         let without_end = &trimmed[..trimmed.len() - 1];
         if let Some(open_q) = without_end.rfind('"') {
-            let before = trimmed[..open_q].trim_end();
-            *query = if before.is_empty() {
-                String::new()
-            } else {
-                format!("{before} ")
-            };
-            return;
-        }
-    }
-    if let Some(pos) = trimmed.rfind(char::is_whitespace) {
-        let before = trimmed[..pos].trim_end();
-        *query = if before.is_empty() {
-            String::new()
+            trimmed[..open_q].trim_end().to_owned()
+        } else if let Some(pos) = trimmed.rfind(char::is_whitespace) {
+            trimmed[..pos].trim_end().to_owned()
         } else {
-            format!("{before} ")
-        };
+            String::new()
+        }
+    } else if let Some(pos) = trimmed.rfind(char::is_whitespace) {
+        trimmed[..pos].trim_end().to_owned()
     } else {
-        query.clear();
-    }
+        String::new()
+    };
+
+    let after_trimmed = after.trim_start();
+    let new_cursor = if !new_before.is_empty() && !after_trimmed.is_empty() {
+        let c = new_before.chars().count() + 1;
+        *query = format!("{new_before} {after_trimmed}");
+        c
+    } else if !new_before.is_empty() {
+        let formatted = format!("{new_before} ");
+        let c = formatted.chars().count();
+        *query = formatted;
+        c
+    } else {
+        *query = after_trimmed.to_owned();
+        0
+    };
+    new_cursor
 }
