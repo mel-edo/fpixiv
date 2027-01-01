@@ -68,9 +68,20 @@ pub fn render_up_next_queue(
     // Render expanded view fading in
     if ease > 0.01 {
         let cols_f = count.min(3).max(2) as f32;
-        let box_w = (cols_f * 64.0 + (cols_f - 1.0).max(0.0) * 8.0).max(140.0);
+        let nat_w = (cols_f * 64.0 + (cols_f - 1.0).max(0.0) * 8.0).max(140.0);
         let rows = ((count as f32 / 3.0).ceil()).clamp(1.0, 2.0);
-        let box_h = rows * 64.0 + (rows - 1.0) * 8.0;
+        let nat_h = rows * 64.0 + (rows - 1.0) * 8.0;
+
+        let lock_id = area_id.with("locked_size");
+        let (box_w, box_h) = if prev_hovered {
+            let (lw, lh) = ctx.data_mut(|d| d.get_temp::<(f32, f32)>(lock_id).unwrap_or((nat_w, nat_h)));
+            let locked = (nat_w.max(lw), nat_h.max(lh));
+            ctx.data_mut(|d| d.insert_temp(lock_id, locked));
+            locked
+        } else {
+            (nat_w, nat_h)
+        };
+
         let interactive = ease >= 0.5;
         let resp = render_queue_panel(
             ctx,
@@ -94,6 +105,8 @@ pub fn render_up_next_queue(
             hover_rect = Some(resp.rect);
             hover_layer = Some(resp.layer_id);
         }
+    } else if !prev_hovered {
+        ctx.data_mut(|d| d.remove::<(f32, f32)>(area_id.with("locked_size")));
     }
 
     if clear_queue {
@@ -171,6 +184,7 @@ fn render_queue_panel(
                         })
                         .show(ui, |ui| {
                             ui.set_width(box_w);
+                            ui.set_min_height(box_h);
                             for row_start in (0..visible_limit).step_by(cols) {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = gap;
