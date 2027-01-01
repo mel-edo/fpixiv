@@ -399,12 +399,43 @@ impl eframe::App for FpixivApp {
                                 || self.state.auth_status.is_authenticated;
                             let msg = if !is_authed {
                                 "Connect your Pixiv OAuth refresh token to start browsing."
+                                    .to_owned()
                             } else if self.state.feed_mode == FeedMode::History {
-                                "No view history yet."
+                                "No view history yet.".to_owned()
+                            } else if !self.state.raw_artworks.is_empty()
+                                && self.state.next_offset.is_none()
+                            {
+                                format!(
+                                    "All {} results from Pixiv were hidden by active filters.",
+                                    self.state.raw_artworks.len()
+                                )
                             } else {
-                                "No artworks match your current feed or filter."
+                                "No artworks match your current feed or filter.".to_owned()
                             };
                             ui.label(RichText::new(msg).size(14.0).color(theme::TEXT_SECONDARY));
+                            if is_authed
+                                && self.state.feed_mode != FeedMode::History
+                                && !self.state.raw_artworks.is_empty()
+                                && self.state.active_filter_count() > 0
+                            {
+                                ui.add_space(10.0);
+                                if ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new("Reset Filters")
+                                                .size(12.5)
+                                                .color(Color32::WHITE),
+                                        )
+                                        .fill(theme::SKY_500)
+                                        .rounding(Rounding::same(8.0)),
+                                    )
+                                    .clicked()
+                                {
+                                    self.state.local_filters = Default::default();
+                                    self.ctrl.save_local_filters(&self.state);
+                                    self.state.recompute_filtered();
+                                }
+                            }
                             if !is_authed {
                                 ui.add_space(10.0);
                                 if ui
@@ -441,6 +472,29 @@ impl eframe::App for FpixivApp {
                         &mut self.main_grid,
                     ) {
                         handle_grid_action(act, ctx, &mut self.state, &self.ctrl);
+                    }
+                    if self.state.next_offset.is_none()
+                        && !self.state.feed_loading
+                        && !self.state.feed_loading_more
+                        && self.state.feed_mode != FeedMode::History
+                        && self.state.raw_artworks.len() > self.state.filtered_artworks.len()
+                    {
+                        let hidden =
+                            self.state.raw_artworks.len() - self.state.filtered_artworks.len();
+                        ui.add_space(12.0);
+                        ui.vertical_centered(|ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "End of results · showing {} of {} ({} hidden by active filters)",
+                                    self.state.filtered_artworks.len(),
+                                    self.state.raw_artworks.len(),
+                                    hidden
+                                ))
+                                .size(12.0)
+                                .color(theme::TEXT_MUTED),
+                            );
+                        });
+                        ui.add_space(16.0);
                     }
                 }
             });
