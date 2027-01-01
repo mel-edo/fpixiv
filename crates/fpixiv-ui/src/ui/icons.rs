@@ -161,3 +161,61 @@ pub fn paint_vertical_gradient(painter: &Painter, rect: Rect, top: Color32, bott
     mesh.add_triangle(idx, idx + 2, idx + 3);
     painter.add(egui::Shape::mesh(mesh));
 }
+
+/// Paints a left-aligned primary label and an optional right-aligned secondary label inside `rect`
+/// with guaranteed non-overlapping clipped regions.
+pub fn paint_split_row(
+    painter: &Painter,
+    rect: Rect,
+    pad_x: f32,
+    left: &str,
+    left_color: Color32,
+    right: Option<&str>,
+    right_color: Color32,
+    font_size: f32,
+) {
+    let left_font = egui::FontId::proportional(font_size);
+    let right_font = egui::FontId::proportional((font_size - 0.5).max(10.0));
+
+    if let Some(r_text) = right.filter(|s| !s.is_empty()) {
+        let gap = 12.0;
+        let max_right_w = ((rect.width() - pad_x * 2.0 - gap) * 0.48).max(60.0);
+        let r_galley = painter.layout_no_wrap(r_text.to_owned(), right_font, right_color);
+        let r_w = r_galley.size().x.min(max_right_w);
+        let r_clip = Rect::from_min_max(
+            Pos2::new(rect.max.x - pad_x - r_w, rect.min.y),
+            Pos2::new(rect.max.x - pad_x, rect.max.y),
+        );
+        painter.with_clip_rect(r_clip).galley(
+            Pos2::new(
+                r_clip.max.x - r_galley.size().x.min(r_w),
+                rect.center().y - r_galley.size().y * 0.5,
+            ),
+            r_galley,
+            right_color,
+        );
+
+        let l_max_w = (rect.width() - pad_x * 2.0 - r_w - gap).max(40.0);
+        let l_clip = Rect::from_min_max(
+            Pos2::new(rect.min.x + pad_x, rect.min.y),
+            Pos2::new(rect.min.x + pad_x + l_max_w, rect.max.y),
+        );
+        let l_galley = painter.layout_no_wrap(left.to_owned(), left_font, left_color);
+        painter.with_clip_rect(l_clip).galley(
+            Pos2::new(l_clip.min.x, rect.center().y - l_galley.size().y * 0.5),
+            l_galley,
+            left_color,
+        );
+    } else {
+        let l_clip = Rect::from_min_max(
+            Pos2::new(rect.min.x + pad_x, rect.min.y),
+            Pos2::new(rect.max.x - pad_x, rect.max.y),
+        );
+        let l_galley = painter.layout_no_wrap(left.to_owned(), left_font, left_color);
+        painter.with_clip_rect(l_clip).galley(
+            Pos2::new(l_clip.min.x, rect.center().y - l_galley.size().y * 0.5),
+            l_galley,
+            left_color,
+        );
+    }
+}

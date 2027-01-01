@@ -10,6 +10,7 @@ use crate::theme::{
     BG_BASE, BG_SURFACE, BORDER_LIGHT, INDIGO_300, SKY_400, SKY_500, TEXT_MUTED, TEXT_PRIMARY,
     TEXT_SECONDARY,
 };
+use crate::ui::icons::paint_split_row;
 
 pub fn render_tag_builder(
     ui: &mut egui::Ui,
@@ -600,22 +601,16 @@ fn draw_ac_row(
         );
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    ui.painter().text(
-        Pos2::new(rect.min.x + 8.0, rect.center().y),
-        Align2::LEFT_CENTER,
+    paint_split_row(
+        ui.painter(),
+        rect,
+        8.0,
         left_label,
-        FontId::proportional(12.0),
         left_color,
+        right_label,
+        TEXT_SECONDARY,
+        12.0,
     );
-    if let Some(tr) = right_label {
-        ui.painter().text(
-            Pos2::new(rect.max.x - 8.0, rect.center().y),
-            Align2::RIGHT_CENTER,
-            tr,
-            FontId::proportional(11.5),
-            TEXT_SECONDARY,
-        );
-    }
     let _ = id_salt;
     resp.clicked()
 }

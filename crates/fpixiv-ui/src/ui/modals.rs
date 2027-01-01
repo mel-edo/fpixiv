@@ -10,7 +10,7 @@ use crate::theme::{
     BG_BASE, BG_ELEVATED, BG_SURFACE, BORDER, BORDER_LIGHT, EMERALD_400, ROSE_500, SKY_400,
     SKY_500, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
-use crate::ui::icons::paint_close_x;
+use crate::ui::icons::{paint_close_x, paint_split_row};
 
 pub fn render_up_next_queue(
     ctx: &egui::Context,
@@ -705,22 +705,16 @@ pub fn render_settings_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Co
                                     );
                                     ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                                 }
-                                ui.painter().text(
-                                    Pos2::new(row_rect.min.x + 6.0, row_rect.center().y),
-                                    Align2::LEFT_CENTER,
-                                    format!("#{}", tag.name),
-                                    egui::FontId::proportional(11.5),
+                                paint_split_row(
+                                    ui.painter(),
+                                    row_rect,
+                                    6.0,
+                                    &format!("#{}", tag.name),
                                     SKY_400,
+                                    tag.translated_name.as_deref(),
+                                    TEXT_SECONDARY,
+                                    11.5,
                                 );
-                                if let Some(ref tr) = tag.translated_name {
-                                    ui.painter().text(
-                                        Pos2::new(row_rect.max.x - 6.0, row_rect.center().y),
-                                        Align2::RIGHT_CENTER,
-                                        tr,
-                                        egui::FontId::proportional(11.0),
-                                        TEXT_SECONDARY,
-                                    );
-                                }
                                 if row_resp.clicked() {
                                     let t = tag.name.to_lowercase();
                                     if !state.blacklisted_tags.contains(&t) {
