@@ -6,6 +6,10 @@ license.workspace = true
 authors.workspace = true
 description = "Native GPU-accelerated desktop UI for fpixiv"
 
+[[bin]]
+name = "fpixiv"
+path = "src/main.rs"
+
 [dependencies]
 fpixiv-core = { path = "../fpixiv-core" }
 eframe = { version = "0.30", default-features = false, features = ["wgpu", "x11", "wayland", "default_fonts"] }

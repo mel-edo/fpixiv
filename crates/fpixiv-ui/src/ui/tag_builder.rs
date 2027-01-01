@@ -228,6 +228,14 @@ pub fn render_tag_builder(
         if state.query_focus_requested {
             state.query_focus_requested = false;
             resp.request_focus();
+            if let Some(mut te_state) = egui::TextEdit::load_state(ctx, resp.id) {
+                let len = state.query_text.chars().count();
+                te_state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+                    egui::text::CCursor::new(0),
+                    egui::text::CCursor::new(len),
+                )));
+                te_state.store(ctx, resp.id);
+            }
         }
         if esc_blur {
             resp.surrender_focus();
@@ -562,11 +570,13 @@ pub fn render_tag_builder(
 
     if submit_search {
         state.query_changed_at = None;
-        let trimmed = state.query_text.trim().to_owned();
+        let expanded = ctrl.expand_query_aliases(&state.query_text);
+        let trimmed = expanded.trim().to_owned();
         if trimmed.is_empty() {
             state.last_submitted_query.clear();
             ctrl.load_feed(state, Some(FeedMode::Recommended), false, false);
         } else {
+            state.query_text = expanded;
             state.last_submitted_query = state.query_text.clone();
             let display = build_recent_display(state, &trimmed);
             state.recent_searches.retain(|r| r.query != trimmed);

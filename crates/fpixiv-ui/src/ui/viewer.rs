@@ -848,7 +848,14 @@ fn render_single_or_hstrip_stage(
     }
 
     // Bottom-right floating action buttons: Save All, Download, Bookmark
-    let bottom_y = stage_rect.max.y - 28.0;
+    // Shift above Up Next queue when it's visible in the bottom-right corner
+    let queue_visible =
+        !state.viewer.queue.is_empty() && !state.viewer.show_metadata && !state.viewer.show_comments;
+    let bottom_y = if queue_visible {
+        stage_rect.max.y - 96.0
+    } else {
+        stage_rect.max.y - 28.0
+    };
     let mut rx = stage_rect.max.x - 28.0;
 
     let heart_center = Pos2::new(rx, bottom_y);
@@ -1244,7 +1251,12 @@ fn render_comments_drawer(ui: &mut egui::Ui, state: &mut UiState, ctrl: &Control
 
             egui::ScrollArea::vertical().id_salt("comments_scroll").show(ui, |ui| {
                 if let Some(err) = error {
-                    ui.label(RichText::new(err).color(ROSE_500).size(11.0));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(err).color(ROSE_500).size(11.0));
+                        if ui.small_button("Retry").clicked() {
+                            ctrl.load_comments(state, false);
+                        }
+                    });
                 }
                 if items.is_empty() && loading {
                     ui.label(RichText::new("Loading comments...").color(TEXT_SECONDARY).size(12.0));

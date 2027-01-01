@@ -14,7 +14,7 @@
 
 # f(ast) pixiv
 
-A fast, lightweight desktop Pixiv artwork viewer built with Tauri, Rust, and SolidJS.
+A fast, lightweight, GPU-accelerated desktop Pixiv artwork viewer built in pure Rust (`egui` + `wgpu`).
 
 <p align="center">
   <img src="assets/showcase.png" alt="fpixiv interface: explore grid, artwork viewer, and tag search with autocomplete" width="100%">
@@ -64,24 +64,22 @@ yay -S fpixiv
 ## Development
 
 ### Prerequisites
-- **Rust** (`1.92+`) & **Node.js** (`20+`)
-- **Linux:** `webkit2gtk-4.1`, `gtk3`, `librsvg`, and `openssl` development packages
+- **Rust** (`1.92+`)
+- **Linux:** `pkg-config`, `openssl`, `libx11`, `libxkbcommon`, `wayland`, and `libglvnd` / `libegl` development packages
 
 ### Run & Build
 ```bash
-npm install
-npm run tauri dev
+cargo run -p fpixiv-ui
 ```
 
-Build a release bundle:
+Build a release binary:
 ```bash
-npm run tauri build
+cargo build --release -p fpixiv-ui
 ```
 
-Run checks & tests:
+Run tests:
 ```bash
-npm run build
-cargo test --manifest-path src-tauri/Cargo.toml
+cargo test --workspace
 ```
 
 ## License

@@ -530,7 +530,12 @@ pub fn render_auth_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Contro
                     true,
                 );
                 ui.add_space(6.0);
-                ui.label(RichText::new("PHPSESSID (optional)").size(11.0).color(TEXT_MUTED));
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("PHPSESSID (optional)").size(11.0).color(TEXT_MUTED));
+                    if state.auth_status.has_phpsessid {
+                        ui.label(RichText::new("Saved").size(10.5).color(EMERALD_400));
+                    }
+                });
                 clipped_singleline_input(
                     ui,
                     "phpsessid_scroll",

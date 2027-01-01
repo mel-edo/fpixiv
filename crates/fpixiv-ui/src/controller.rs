@@ -836,6 +836,28 @@ impl Controller {
         });
     }
 
+    pub fn expand_query_aliases(&self, query_text: &str) -> String {
+        let mut out = Vec::new();
+        for part in query_text.split_whitespace() {
+            let upper = part.to_ascii_uppercase();
+            if upper == "AND" || upper == "OR" || upper == "NOT" {
+                out.push(part.to_owned());
+                continue;
+            }
+            let clean = part.trim_matches(|c| c == '(' || c == ')' || c == '"');
+            if !clean.is_empty() && !clean.starts_with('-') {
+                if let Ok(Some(jp)) = self.core.presets.lookup_alias(clean) {
+                    if part == clean {
+                        out.push(format!("({clean} OR {jp})"));
+                        continue;
+                    }
+                }
+            }
+            out.push(part.to_owned());
+        }
+        out.join(" ")
+    }
+
     pub fn save_credentials(
         &self,
         state: &mut UiState,
@@ -849,7 +871,10 @@ impl Controller {
         self.runtime.spawn(async move {
             match core.pixiv.auth.save_credentials(refresh_token, phpsessid).await {
                 Ok(()) => {
-                    let status = core.pixiv.auth.status().await;
+                    let status = match core.pixiv.test_connection().await {
+                        Ok(s) => s,
+                        Err(_) => core.pixiv.auth.status().await,
+                    };
                     let _ = tx.send(AppEvent::AuthUpdated(status));
                 }
                 Err(e) => {
