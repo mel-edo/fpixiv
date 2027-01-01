@@ -287,7 +287,7 @@ pub fn render_viewer(
                 |ui| {
                     ui.set_clip_rect(stage_outer_rect);
                     egui::ScrollArea::vertical()
-                        .id_salt(("viewer_scroll", art.id))
+                        .id_salt(("viewer_scroll", art.id, state.viewer.open_seq))
                         .max_height(body_h)
                         .auto_shrink([false, false])
                         .show(ui, |ui| {

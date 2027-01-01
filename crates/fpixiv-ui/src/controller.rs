@@ -480,6 +480,7 @@ impl Controller {
         }
 
         let illust_id = artwork.id;
+        state.viewer.open_seq = state.viewer.open_seq.wrapping_add(1);
         state.viewer.closing_start = None;
         state.viewer.open_source_rect = source_rect;
         state.viewer.open_anim_start = source_rect.map(|_| Instant::now());
@@ -528,6 +529,7 @@ impl Controller {
             return false;
         };
         let illust_id = prev.id;
+        state.viewer.open_seq = state.viewer.open_seq.wrapping_add(1);
         state.viewer.open_source_rect = None;
         state.viewer.open_anim_start = None;
         state.viewer.current_page = 0;

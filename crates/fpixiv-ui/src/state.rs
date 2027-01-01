@@ -212,6 +212,7 @@ impl CommentsState {
 
 pub struct ViewerState {
     pub active_artwork: Option<Artwork>,
+    pub open_seq: u64,
     pub open_source_rect: Option<egui::Rect>,
     pub open_anim_start: Option<Instant>,
     pub closing_start: Option<Instant>,
@@ -237,6 +238,7 @@ impl Default for ViewerState {
     fn default() -> Self {
         Self {
             active_artwork: None,
+            open_seq: 0,
             open_source_rect: None,
             open_anim_start: None,
             closing_start: None,
