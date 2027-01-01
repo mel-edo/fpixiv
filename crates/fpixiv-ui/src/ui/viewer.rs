@@ -913,26 +913,59 @@ fn render_single_or_hstrip_stage(
         }
     }
 
-    // PrefetchBar for multi-page artworks (dark glass pill with clear cached vs pending segments)
+    // PrefetchBar for multi-page artworks: small & semi-transparent by default,
+    // smoothly expands and becomes opaque on hover with `current/total` counter.
     if art.page_count > 1 {
         let seg_count = art.page_count as usize;
-        let seg_w = ((320.0 / seg_count as f32).clamp(6.0, 22.0)).floor();
-        let gap = 2.0f32;
-        let inner_w = seg_count as f32 * seg_w + (seg_count.saturating_sub(1)) as f32 * gap;
+        let pbar_id = ui.id().with(("pbar_pill", art.id));
+        let prev_hover = ctx.data_mut(|d| d.get_temp::<bool>(pbar_id).unwrap_or(false));
+        let ease = ctx.animate_bool_with_time(pbar_id.with("anim"), prev_hover, 0.16);
+
+        let counter_str = format!("{}/{}", state.viewer.current_page + 1, seg_count);
+        let font_size = 10.0 + 2.0 * ease;
+        let counter_w = counter_str.len() as f32 * (6.2 + 1.0 * ease) + 6.0;
+
+        let base_seg_w = ((260.0 / seg_count as f32).clamp(5.0, 18.0)).floor();
+        let seg_w = base_seg_w * (1.0 + 0.25 * ease);
+        let gap = 2.0 + 1.0 * ease;
+        let segs_w = seg_count as f32 * seg_w + (seg_count.saturating_sub(1)) as f32 * gap;
+
+        let pad_x = 8.0 + 4.0 * ease;
+        let pill_w = pad_x * 2.0 + counter_w + 6.0 + segs_w;
+        let pill_h = 18.0 + 8.0 * ease;
         let pill_rect = Rect::from_center_size(
-            Pos2::new(stage_rect.center().x, stage_rect.max.y - 22.0),
-            Vec2::new(inner_w + 16.0, 18.0),
-        );
-        let pill_hovered = ui.rect_contains_pointer(pill_rect);
-        ui.painter().rect(
-            pill_rect,
-            Rounding::same(9.0),
-            Color32::from_rgba_unmultiplied(12, 12, 12, if pill_hovered { 235 } else { 195 }),
-            Stroke::new(1.0, BORDER),
+            Pos2::new(stage_rect.center().x, stage_rect.max.y - 20.0 - 2.0 * ease),
+            Vec2::new(pill_w, pill_h),
         );
 
-        let seg_h = if pill_hovered { 8.0 } else { 6.0 };
-        let start_x = pill_rect.min.x + 8.0;
+        let now_hover = ui.rect_contains_pointer(pill_rect.expand(4.0));
+        if now_hover != prev_hover {
+            ctx.data_mut(|d| d.insert_temp(pbar_id, now_hover));
+            ctx.request_repaint();
+        }
+
+        let alpha = 0.48 + 0.52 * ease;
+        let a_u8 = (alpha * 255.0).round() as u8;
+        ui.painter().rect(
+            pill_rect,
+            Rounding::same(pill_h * 0.5),
+            Color32::from_rgba_unmultiplied(12, 12, 12, (235.0 * alpha).round() as u8),
+            Stroke::new(
+                1.0,
+                Color32::from_rgba_unmultiplied(BORDER_LIGHT.r(), BORDER_LIGHT.g(), BORDER_LIGHT.b(), a_u8),
+            ),
+        );
+
+        ui.painter().text(
+            Pos2::new(pill_rect.min.x + pad_x, pill_rect.center().y),
+            Align2::LEFT_CENTER,
+            &counter_str,
+            egui::FontId::monospace(font_size),
+            Color32::from_rgba_unmultiplied(245, 245, 245, a_u8),
+        );
+
+        let seg_h = 4.0 + 4.0 * ease;
+        let start_x = pill_rect.min.x + pad_x + counter_w + 6.0;
         let seg_y = pill_rect.center().y - seg_h * 0.5;
         for p in 0..seg_count {
             let seg = Rect::from_min_size(
@@ -940,15 +973,21 @@ fn render_single_or_hstrip_stage(
                 Vec2::new(seg_w, seg_h),
             );
             let cached = textures.is_cached_in_vram(art.id, p as u32, state.viewer.quality);
-            let color = if p == state.viewer.current_page {
+            let base_col = if p == state.viewer.current_page {
                 SKY_400
             } else if cached {
                 EMERALD_400
             } else {
                 BORDER_LIGHT
             };
-            ui.painter().rect_filled(seg, Rounding::same(2.5), color);
-            let seg_resp = ui.interact(seg, ui.id().with(("pbar", p)), Sense::click());
+            let color = Color32::from_rgba_unmultiplied(
+                base_col.r(),
+                base_col.g(),
+                base_col.b(),
+                a_u8,
+            );
+            ui.painter().rect_filled(seg, Rounding::same(seg_h * 0.45), color);
+            let seg_resp = ui.interact(seg.expand2(Vec2::new(0.0, 4.0)), ui.id().with(("pbar", p)), Sense::click());
             if seg_resp.hovered() {
                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
             }
