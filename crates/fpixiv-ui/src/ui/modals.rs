@@ -840,19 +840,47 @@ pub fn render_settings_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Co
             ui.label(RichText::new("No blacklisted tags yet.").size(11.0).color(TEXT_MUTED));
         } else {
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
                 let mut remove_tag = None;
                 for tag in &state.blacklisted_tags {
-                    if ui
-                        .add(
-                            egui::Button::new(RichText::new(format!("{tag}  ×")).size(11.5).color(TEXT_PRIMARY))
-                                .fill(BG_BASE)
-                                .stroke(Stroke::new(1.0, BORDER))
-                                .rounding(Rounding::same(6.0)),
-                        )
-                        .clicked()
-                    {
-                        remove_tag = Some(tag.clone());
-                    }
+                    egui::Frame::none()
+                        .fill(BG_BASE)
+                        .stroke(Stroke::new(1.0, BORDER))
+                        .rounding(Rounding::same(6.0))
+                        .inner_margin(egui::Margin::symmetric(8.0, 4.0))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                ui.label(RichText::new(tag).size(11.5).color(TEXT_PRIMARY));
+                                let (x_rect, x_resp) =
+                                    ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
+                                ui.painter().circle_filled(
+                                    x_rect.center(),
+                                    9.0,
+                                    if x_resp.hovered() {
+                                        Color32::from_rgba_unmultiplied(244, 63, 94, 45)
+                                    } else {
+                                        Color32::from_rgba_unmultiplied(255, 255, 255, 14)
+                                    },
+                                );
+                                paint_close_x(
+                                    ui.painter(),
+                                    x_rect.center(),
+                                    3.2,
+                                    if x_resp.hovered() {
+                                        ROSE_500
+                                    } else {
+                                        TEXT_SECONDARY
+                                    },
+                                );
+                                if x_resp.hovered() {
+                                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                                }
+                                if x_resp.on_hover_text("Remove tag").clicked() {
+                                    remove_tag = Some(tag.clone());
+                                }
+                            });
+                        });
                 }
                 if let Some(rm) = remove_tag {
                     state.blacklisted_tags.retain(|t| t != &rm);
