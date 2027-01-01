@@ -2,8 +2,8 @@ use moka::future::Cache;
 
 use crate::models::CachedImage;
 
-/// Default L1 memory cache capacity: 512 MiB.
-pub const DEFAULT_L1_MAX_BYTES: u64 = 512 * 1024 * 1024;
+/// Default L1 memory cache capacity: 128 MiB (L2 disk cache backs older entries).
+pub const DEFAULT_L1_MAX_BYTES: u64 = 128 * 1024 * 1024;
 
 /// Bounded in-memory LRU cache backed by `moka::future::Cache`, weighted by payload byte size.
 #[derive(Clone)]

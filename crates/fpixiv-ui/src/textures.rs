@@ -7,9 +7,10 @@ use fpixiv_core::models::{CacheKey, SizeTier};
 use fpixiv_core::proxy::ImageProxy;
 use tokio::sync::{mpsc, Semaphore};
 
-const MAX_VRAM_BYTES: usize = 768 * 1024 * 1024;
-const MAX_TEXTURE_COUNT: usize = 900;
+const MAX_VRAM_BYTES: usize = 256 * 1024 * 1024;
+const MAX_TEXTURE_COUNT: usize = 400;
 const MAX_UPLOADS_PER_FRAME: usize = 8;
+const MAX_DECODED_DIM: u32 = 3072;
 
 pub struct DecodedImage {
     pub key: String,
@@ -230,7 +231,15 @@ impl TextureManager {
 }
 
 fn decode_color_image(bytes: &[u8]) -> Option<ColorImage> {
-    let img = image::load_from_memory(bytes).ok()?;
+    let mut img = image::load_from_memory(bytes).ok()?;
+    let (w, h) = (img.width(), img.height());
+    if w > MAX_DECODED_DIM || h > MAX_DECODED_DIM {
+        img = img.resize(
+            MAX_DECODED_DIM,
+            MAX_DECODED_DIM,
+            image::imageops::FilterType::Triangle,
+        );
+    }
     let rgba = img.to_rgba8();
     let size = [rgba.width() as usize, rgba.height() as usize];
     Some(ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()))

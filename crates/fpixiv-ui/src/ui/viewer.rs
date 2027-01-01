@@ -398,7 +398,7 @@ pub fn render_viewer(
                             // Pre-decode upcoming pages into VRAM in the background
                             if art.page_count > 1 {
                                 let start = (state.viewer.current_page + 1).min(art.pages.len());
-                                let end = (state.viewer.current_page + 7).min(art.pages.len());
+                                let end = (state.viewer.current_page + 5).min(art.pages.len());
                                 for p in start..end {
                                     let urls = &art.pages[p];
                                     let url = match state.viewer.quality {
