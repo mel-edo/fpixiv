@@ -1062,8 +1062,12 @@ impl Controller {
                 } => {
                     if run_id == state.ac_run_id {
                         state.ac_alias = alias;
-                        state.ac_suggestions = autocomplete.into_iter().take(8).collect();
-                        state.ac_related = related.into_iter().take(6).collect();
+                        let max_ac = if state.ac_alias.is_some() { 4 } else { 5 };
+                        state.ac_suggestions = autocomplete.into_iter().take(max_ac).collect();
+                        let used = (if state.ac_alias.is_some() { 1 } else { 0 })
+                            + state.ac_suggestions.len();
+                        let rem = 7usize.saturating_sub(used);
+                        state.ac_related = related.into_iter().take(rem).collect();
                         state.ac_idx = -1;
                         state.ac_open = state.ac_alias.is_some()
                             || !state.ac_suggestions.is_empty()
@@ -1076,8 +1080,9 @@ impl Controller {
                     related,
                 } => {
                     if run_id == state.bl_ac_run_id {
-                        state.bl_suggestions = autocomplete.into_iter().take(8).collect();
-                        state.bl_related = related.into_iter().take(5).collect();
+                        state.bl_suggestions = autocomplete.into_iter().take(5).collect();
+                        let rem = 7usize.saturating_sub(state.bl_suggestions.len());
+                        state.bl_related = related.into_iter().take(rem).collect();
                         state.bl_idx = -1;
                         state.bl_open =
                             !state.bl_suggestions.is_empty() || !state.bl_related.is_empty();
