@@ -608,8 +608,10 @@ pub fn render_settings_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Co
         );
         ui.add_space(6.0);
 
+        let mut bl_anchor_rect = Rect::NOTHING;
         ui.horizontal(|ui| {
-            let input_w = ui.available_width() - 62.0;
+            let input_w = (ui.available_width() - 62.0).max(140.0);
+            let inner_w = (input_w - 16.0).max(120.0);
             let mut enter_add = false;
             let frame = egui::Frame::none()
                 .fill(BG_BASE)
@@ -617,14 +619,24 @@ pub fn render_settings_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Co
                 .rounding(Rounding::same(7.0))
                 .inner_margin(egui::Margin::symmetric(8.0, 6.0))
                 .show(ui, |ui| {
-                    ui.set_width((input_w - 16.0).max(140.0));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut state.bl_input)
-                            .frame(false)
-                            .desired_width(f32::INFINITY)
-                            .hint_text("e.g. gore, ai_generated, R-18G"),
-                    )
+                    ui.set_min_width(inner_w);
+                    ui.set_max_width(inner_w);
+                    egui::ScrollArea::horizontal()
+                        .id_salt("bl_input_scroll")
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                        .max_width(inner_w)
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut state.bl_input)
+                                    .frame(false)
+                                    .clip_text(true)
+                                    .desired_width(inner_w)
+                                    .hint_text("e.g. gore, ai_generated, R-18G"),
+                            )
+                        })
+                        .inner
                 });
+            bl_anchor_rect = frame.response.rect;
             let resp = frame.inner;
             if resp.changed() {
                 let word = state.bl_input.clone();
@@ -654,30 +666,71 @@ pub fn render_settings_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Co
             }
         });
 
-        if state.bl_open && (!state.bl_suggestions.is_empty() || !state.bl_related.is_empty()) {
-            ui.add_space(4.0);
-            egui::Frame::none()
-                .fill(BG_BASE)
-                .stroke(Stroke::new(1.0, BORDER_LIGHT))
-                .rounding(Rounding::same(7.0))
-                .inner_margin(6.0)
-                .show(ui, |ui| {
-                    for tag in state.bl_suggestions.clone() {
-                        let label = match &tag.translated_name {
-                            Some(tr) => format!("#{} ({})", tag.name, tr),
-                            None => format!("#{}", tag.name),
-                        };
-                        if ui.selectable_label(false, RichText::new(label).size(11.5).color(SKY_400)).clicked() {
-                            let t = tag.name.to_lowercase();
-                            if !state.blacklisted_tags.contains(&t) {
-                                state.blacklisted_tags.push(t);
-                                ctrl.save_blacklist(state);
-                                state.recompute_filtered();
+        // Render blacklist suggestions as a floating overlay so Settings never resizes
+        if state.bl_open
+            && bl_anchor_rect != Rect::NOTHING
+            && (!state.bl_suggestions.is_empty() || !state.bl_related.is_empty())
+        {
+            let popup_pos = bl_anchor_rect.left_bottom() + Vec2::new(0.0, 4.0);
+            let popup_w = (bl_anchor_rect.width() - 12.0).max(200.0);
+            egui::Area::new(egui::Id::new("blacklist_ac_popup"))
+                .order(egui::Order::Tooltip)
+                .fixed_pos(popup_pos)
+                .show(ctx, |ui| {
+                    egui::Frame::none()
+                        .fill(BG_SURFACE)
+                        .stroke(Stroke::new(1.0, BORDER_LIGHT))
+                        .rounding(Rounding::same(7.0))
+                        .inner_margin(6.0)
+                        .shadow(egui::Shadow {
+                            offset: Vec2::new(0.0, 6.0),
+                            blur: 16.0,
+                            spread: 0.0,
+                            color: Color32::from_rgba_unmultiplied(0, 0, 0, 160),
+                        })
+                        .show(ui, |ui| {
+                            ui.set_width(popup_w);
+                            for tag in state.bl_suggestions.clone() {
+                                let (row_rect, row_resp) = ui.allocate_exact_size(
+                                    Vec2::new(popup_w, 24.0),
+                                    Sense::click(),
+                                );
+                                if row_resp.hovered() {
+                                    ui.painter().rect_filled(
+                                        row_rect,
+                                        Rounding::same(4.0),
+                                        Color32::from_rgba_unmultiplied(14, 165, 233, 45),
+                                    );
+                                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                                }
+                                ui.painter().text(
+                                    Pos2::new(row_rect.min.x + 6.0, row_rect.center().y),
+                                    Align2::LEFT_CENTER,
+                                    format!("#{}", tag.name),
+                                    egui::FontId::proportional(11.5),
+                                    SKY_400,
+                                );
+                                if let Some(ref tr) = tag.translated_name {
+                                    ui.painter().text(
+                                        Pos2::new(row_rect.max.x - 6.0, row_rect.center().y),
+                                        Align2::RIGHT_CENTER,
+                                        tr,
+                                        egui::FontId::proportional(11.0),
+                                        TEXT_SECONDARY,
+                                    );
+                                }
+                                if row_resp.clicked() {
+                                    let t = tag.name.to_lowercase();
+                                    if !state.blacklisted_tags.contains(&t) {
+                                        state.blacklisted_tags.push(t);
+                                        ctrl.save_blacklist(state);
+                                        state.recompute_filtered();
+                                    }
+                                    state.bl_input.clear();
+                                    state.bl_open = false;
+                                }
                             }
-                            state.bl_input.clear();
-                            state.bl_open = false;
-                        }
-                    }
+                        });
                 });
         }
 

@@ -131,6 +131,7 @@ pub fn render_tag_builder(
         });
         let text_w = (input_w - 20.0 - if has_count { 58.0 } else { 0.0 }).max(120.0);
 
+        let box_inner_w = (input_w - 20.0).max(160.0);
         let frame_resp = egui::Frame::none()
             .fill(BG_BASE)
             .stroke(Stroke::new(
@@ -144,16 +145,23 @@ pub fn render_tag_builder(
             .rounding(Rounding::same(8.0))
             .inner_margin(egui::Margin::symmetric(10.0, 6.0))
             .show(ui, |ui| {
-                ui.set_min_width((input_w - 20.0).max(160.0));
-                ui.set_max_width((input_w - 20.0).max(160.0));
-                ui.add(
-                    egui::TextEdit::singleline(&mut state.query_text)
-                        .id(edit_id)
-                        .frame(false)
-                        .clip_text(true)
-                        .desired_width(text_w)
-                        .hint_text("Search tags: landscape (cat OR fox) -ai_generated  [/ or Ctrl+K]"),
-                )
+                ui.set_min_width(box_inner_w);
+                ui.set_max_width(box_inner_w);
+                egui::ScrollArea::horizontal()
+                    .id_salt("main_search_scroll")
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .max_width(text_w)
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut state.query_text)
+                                .id(edit_id)
+                                .frame(false)
+                                .clip_text(true)
+                                .desired_width(text_w)
+                                .hint_text("Search tags: landscape (cat OR fox) -ai_generated  [/ or Ctrl+K]"),
+                        )
+                    })
+                    .inner
             });
 
         let resp = frame_resp.inner;
