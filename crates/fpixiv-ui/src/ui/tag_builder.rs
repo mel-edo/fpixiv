@@ -116,13 +116,20 @@ pub fn render_tag_builder(
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         let total_w = ui.available_width();
-        // Comfortable right-aligned filter group width (~520px) + Search button (64px) + match count
         let has_count = !state.raw_artworks.is_empty()
             && (!state.query_text.trim().is_empty() || state.active_filter_count() > 0);
         let filters_w = 536.0;
-        let count_w = if has_count { 56.0 } else { 0.0 };
-        let input_w = (total_w - filters_w - 64.0 - count_w - 28.0).max(200.0);
+        let input_w = (total_w - filters_w - 64.0 - 28.0).max(200.0);
         let edit_id = egui::Id::new("main_search_input");
+
+        let count_text = has_count.then(|| {
+            format!(
+                "{}/{}",
+                state.filtered_artworks.len(),
+                state.raw_artworks.len()
+            )
+        });
+        let text_w = (input_w - 20.0 - if has_count { 58.0 } else { 0.0 }).max(120.0);
 
         let frame_resp = egui::Frame::none()
             .fill(BG_BASE)
@@ -137,19 +144,29 @@ pub fn render_tag_builder(
             .rounding(Rounding::same(8.0))
             .inner_margin(egui::Margin::symmetric(10.0, 6.0))
             .show(ui, |ui| {
-                ui.set_width((input_w - 20.0).max(160.0));
+                ui.set_min_width((input_w - 20.0).max(160.0));
+                ui.set_max_width((input_w - 20.0).max(160.0));
                 ui.add(
                     egui::TextEdit::singleline(&mut state.query_text)
                         .id(edit_id)
                         .frame(false)
                         .clip_text(true)
-                        .desired_width((input_w - 20.0).max(160.0))
+                        .desired_width(text_w)
                         .hint_text("Search tags: landscape (cat OR fox) -ai_generated  [/ or Ctrl+K]"),
                 )
             });
 
         let resp = frame_resp.inner;
         let anchor_rect = frame_resp.response.rect;
+        if let Some(ref cnt) = count_text {
+            ui.painter().text(
+                Pos2::new(anchor_rect.max.x - 10.0, anchor_rect.center().y),
+                Align2::RIGHT_CENTER,
+                cnt,
+                FontId::monospace(11.0),
+                TEXT_MUTED,
+            );
+        }
 
         if state.query_focus_requested {
             state.query_focus_requested = false;
@@ -191,19 +208,6 @@ pub fn render_tag_builder(
         {
             submit_search = true;
             state.ac_open = false;
-        }
-
-        if has_count {
-            ui.label(
-                RichText::new(format!(
-                    "{}/{}",
-                    state.filtered_artworks.len(),
-                    state.raw_artworks.len()
-                ))
-                .monospace()
-                .size(11.0)
-                .color(TEXT_MUTED),
-            );
         }
 
         // Right-aligned filters with comfortable spacing
