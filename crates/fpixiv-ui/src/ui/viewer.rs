@@ -629,7 +629,10 @@ fn render_single_or_hstrip_stage(
         }
     }
 
+    let was_zoomed = state.viewer.scale > 1.0;
+    let mut just_toggled_zoom = false;
     if stage_resp.double_clicked() {
+        just_toggled_zoom = true;
         if state.viewer.scale > 1.05 {
             state.viewer.scale = 1.0;
             state.viewer.pan = Vec2::ZERO;
@@ -724,7 +727,12 @@ fn render_single_or_hstrip_stage(
             if slide_resp.hovered() && idx != state.viewer.current_page {
                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
             }
-            if slide_resp.clicked() {
+            if slide_resp.double_clicked() && idx == state.viewer.current_page {
+                just_toggled_zoom = true;
+                state.viewer.scale = 2.0;
+                state.viewer.pan = Vec2::ZERO;
+                state.viewer.scroll_to_top = true;
+            } else if slide_resp.clicked() {
                 clicked_on_any_slide = true;
                 if idx != state.viewer.current_page {
                     clicked_slide = Some(idx);
@@ -734,7 +742,7 @@ fn render_single_or_hstrip_stage(
 
         if let Some(idx) = clicked_slide {
             state.viewer.current_page = idx;
-        } else if !clicked_on_any_slide && stage_resp.clicked() {
+        } else if !was_zoomed && !just_toggled_zoom && !clicked_on_any_slide && stage_resp.clicked() {
             ctrl.close_viewer(state);
         }
     } else {
@@ -777,7 +785,9 @@ fn render_single_or_hstrip_stage(
                 1.0,
             );
 
-            if state.viewer.scale <= 1.0
+            if !was_zoomed
+                && !just_toggled_zoom
+                && state.viewer.scale <= 1.0
                 && stage_resp.clicked()
                 && ctx
                     .pointer_interact_pos()
