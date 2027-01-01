@@ -579,49 +579,143 @@ fn render_single_or_hstrip_stage(
     let ratio = art.width.max(1) as f32 / art.height.max(1) as f32;
     let max_w = stage_rect.width() - 32.0;
     let max_h = stage_rect.height() - 16.0;
-    let fit_w = max_w.min(max_h * ratio);
-    let fit_h = max_h.min(max_w / ratio);
 
-    let page_idx = state.viewer.current_page.min(art.pages.len().saturating_sub(1));
-    if let Some(page_urls) = art.pages.get(page_idx) {
-        let mut target_rect = Rect::from_center_size(
-            stage_rect.center() + state.viewer.pan,
-            Vec2::new(fit_w * state.viewer.scale, fit_h * state.viewer.scale),
-        );
+    if art.page_count > 1 && state.viewer.scale <= 1.0 {
+        // Horizontal side-by-side multi-page strip (centered on active page, peeking neighbors)
+        let slide_w = (stage_rect.width() * 0.78).min(max_h * ratio);
+        let slide_h = max_h.min((stage_rect.width() * 0.78) / ratio);
+        let gap = 16.0f32;
+        let stride = slide_w + gap;
+        let target_offset = state.viewer.current_page as f32 * stride;
 
-        if let (Some(src), Some(started)) = (state.viewer.open_source_rect, state.viewer.open_anim_start) {
-            let t = (started.elapsed().as_secs_f32() / 0.18).clamp(0.0, 1.0);
-            if t < 1.0 {
-                let ease = 1.0 - (1.0 - t).powi(3);
-                target_rect = Rect::from_min_max(
-                    src.min.lerp(target_rect.min, ease),
-                    src.max.lerp(target_rect.max, ease),
+        if state.viewer.last_hscroll_page.map(|(id, _)| id) != Some(art.id) {
+            state.viewer.hscroll_offset = target_offset;
+        } else if (state.viewer.hscroll_offset - target_offset).abs() > 0.5 {
+            state.viewer.hscroll_offset += (target_offset - state.viewer.hscroll_offset) * 0.22;
+            ctx.request_repaint();
+        } else {
+            state.viewer.hscroll_offset = target_offset;
+        }
+        state.viewer.last_hscroll_page = Some((art.id, state.viewer.current_page));
+
+        let mut clicked_slide: Option<usize> = None;
+        let mut clicked_on_any_slide = false;
+
+        for (idx, page_urls) in art.pages.iter().enumerate() {
+            let offset_x = idx as f32 * stride - state.viewer.hscroll_offset;
+            let slide_center = Pos2::new(stage_rect.center().x + offset_x, stage_rect.center().y);
+            let mut slide_rect = Rect::from_center_size(slide_center, Vec2::new(slide_w, slide_h));
+
+            if slide_rect.max.x < stage_rect.min.x - 40.0
+                || slide_rect.min.x > stage_rect.max.x + 40.0
+            {
+                continue;
+            }
+
+            if idx == state.viewer.current_page {
+                if let (Some(src), Some(started)) =
+                    (state.viewer.open_source_rect, state.viewer.open_anim_start)
+                {
+                    let t = (started.elapsed().as_secs_f32() / 0.18).clamp(0.0, 1.0);
+                    if t < 1.0 {
+                        let ease = 1.0 - (1.0 - t).powi(3);
+                        slide_rect = Rect::from_min_max(
+                            src.min.lerp(slide_rect.min, ease),
+                            src.max.lerp(slide_rect.max, ease),
+                        );
+                        ctx.request_repaint();
+                    } else {
+                        state.viewer.open_anim_start = None;
+                    }
+                }
+            }
+
+            if idx.abs_diff(state.viewer.current_page) <= 3 {
+                draw_progressive_image(
+                    ui.painter(),
+                    ctx,
+                    textures,
+                    art,
+                    idx,
+                    page_urls,
+                    state.viewer.quality,
+                    slide_rect,
+                    1.0,
                 );
-                ctx.request_repaint();
             } else {
-                state.viewer.open_anim_start = None;
+                ui.painter().rect(
+                    slide_rect,
+                    Rounding::same(6.0),
+                    BG_SURFACE,
+                    Stroke::new(1.0, BORDER),
+                );
+            }
+
+            let slide_resp =
+                ui.interact(slide_rect, ui.id().with(("hslide", art.id, idx)), Sense::click());
+            if slide_resp.hovered() && idx != state.viewer.current_page {
+                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            if slide_resp.clicked() {
+                clicked_on_any_slide = true;
+                if idx != state.viewer.current_page {
+                    clicked_slide = Some(idx);
+                }
             }
         }
 
-        draw_progressive_image(
-            ui.painter(),
-            ctx,
-            textures,
-            art,
-            page_idx,
-            page_urls,
-            state.viewer.quality,
-            target_rect,
-            1.0,
-        );
-
-        if state.viewer.scale <= 1.0
-            && stage_resp.clicked()
-            && ctx
-                .pointer_interact_pos()
-                .is_some_and(|p| !target_rect.contains(p))
-        {
+        if let Some(idx) = clicked_slide {
+            state.viewer.current_page = idx;
+        } else if !clicked_on_any_slide && stage_resp.clicked() {
             ctrl.close_viewer(state);
+        }
+    } else {
+        let fit_w = max_w.min(max_h * ratio);
+        let fit_h = max_h.min(max_w / ratio);
+
+        let page_idx = state.viewer.current_page.min(art.pages.len().saturating_sub(1));
+        if let Some(page_urls) = art.pages.get(page_idx) {
+            let mut target_rect = Rect::from_center_size(
+                stage_rect.center() + state.viewer.pan,
+                Vec2::new(fit_w * state.viewer.scale, fit_h * state.viewer.scale),
+            );
+
+            if let (Some(src), Some(started)) =
+                (state.viewer.open_source_rect, state.viewer.open_anim_start)
+            {
+                let t = (started.elapsed().as_secs_f32() / 0.18).clamp(0.0, 1.0);
+                if t < 1.0 {
+                    let ease = 1.0 - (1.0 - t).powi(3);
+                    target_rect = Rect::from_min_max(
+                        src.min.lerp(target_rect.min, ease),
+                        src.max.lerp(target_rect.max, ease),
+                    );
+                    ctx.request_repaint();
+                } else {
+                    state.viewer.open_anim_start = None;
+                }
+            }
+
+            draw_progressive_image(
+                ui.painter(),
+                ctx,
+                textures,
+                art,
+                page_idx,
+                page_urls,
+                state.viewer.quality,
+                target_rect,
+                1.0,
+            );
+
+            if state.viewer.scale <= 1.0
+                && stage_resp.clicked()
+                && ctx
+                    .pointer_interact_pos()
+                    .is_some_and(|p| !target_rect.contains(p))
+            {
+                ctrl.close_viewer(state);
+            }
         }
     }
 
