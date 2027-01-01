@@ -1373,17 +1373,18 @@ fn render_metadata_sidebar(
                             );
                         }
 
-                        if ui
-                            .add(
-                                egui::Button::new(job)
-                                    .fill(BG_ELEVATED)
-                                    .stroke(Stroke::new(1.0, BORDER_LIGHT))
-                                    .rounding(Rounding::same(6.0)),
-                            )
-                            .clicked()
-                        {
+                        let tag_resp = ui.add(
+                            egui::Button::new(job)
+                                .fill(BG_ELEVATED)
+                                .stroke(Stroke::new(1.0, BORDER_LIGHT))
+                                .rounding(Rounding::same(6.0)),
+                        );
+                        if tag_resp.clicked() {
                             let mods = ui.ctx().input(|i| i.modifiers);
-                            let formatted = if tag.name.contains(' ') {
+                            let formatted = if tag.name.contains(' ')
+                                || tag.name.contains('(')
+                                || tag.name.contains(')')
+                            {
                                 format!("\"{}\"", tag.name)
                             } else {
                                 tag.name.clone()
@@ -1401,6 +1402,32 @@ fn render_metadata_sidebar(
                             ctrl.close_viewer(state);
                             ctrl.load_feed(state, Some(FeedMode::Search), false, true);
                         }
+                        let normalized = tag.name.trim().to_lowercase();
+                        let is_bl = state.blacklisted_tags.contains(&normalized);
+                        tag_resp.context_menu(|ui| {
+                            let label = if is_bl {
+                                format!("Remove #{} from Blacklist", tag.name)
+                            } else {
+                                format!("Add #{} to Blacklist", tag.name)
+                            };
+                            if ui.button(label).clicked() {
+                                if is_bl {
+                                    state.blacklisted_tags.retain(|t| t != &normalized);
+                                    state.show_toast(format!("Removed #{} from blacklist", tag.name));
+                                } else {
+                                    state.blacklisted_tags.push(normalized.clone());
+                                    state.show_toast(format!("Blacklisted #{}", tag.name));
+                                }
+                                ctrl.save_blacklist(state);
+                                state.recompute_filtered();
+                                ui.close_menu();
+                            }
+                            if ui.button("Copy tag").clicked() {
+                                ui.ctx().copy_text(tag.name.clone());
+                                state.show_toast(format!("Copied #{}", tag.name));
+                                ui.close_menu();
+                            }
+                        });
                     }
                 });
             });
