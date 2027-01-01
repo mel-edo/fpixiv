@@ -446,7 +446,6 @@ pub fn render_tag_builder(
         if ac_visible {
             let popup_pos = Pos2::new(anchor_rect.min.x, anchor_rect.max.y + 6.0);
             let popup_w = (anchor_rect.width() - 12.0).max(220.0);
-            let max_popup_h = (ctx.screen_rect().max.y - popup_pos.y - 20.0).clamp(140.0, 320.0);
             egui::Area::new(egui::Id::new("search_ac_popup"))
                 .order(egui::Order::Foreground)
                 .constrain(false)
@@ -459,11 +458,7 @@ pub fn render_tag_builder(
                         .inner_margin(6.0)
                         .show(ui, |ui| {
                             ui.set_width(popup_w);
-                            egui::ScrollArea::vertical()
-                                .id_salt("search_ac_scroll")
-                                .max_height(max_popup_h)
-                                .show(ui, |ui| {
-                                    let mut row_i = 0i32;
+                            let mut row_i = 0i32;
 
                                     if let Some(ref alias) = state.ac_alias.clone() {
                                         let selected = state.ac_idx == row_i;
@@ -529,7 +524,6 @@ pub fn render_tag_builder(
                                             row_i += 1;
                                         }
                                     }
-                                });
                         });
                 });
         } else if recent_visible {
