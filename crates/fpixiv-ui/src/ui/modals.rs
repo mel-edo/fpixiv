@@ -221,6 +221,70 @@ fn custom_slider(ui: &mut egui::Ui, value: &mut f32, min: f32, max: f32, step: f
     changed
 }
 
+fn full_width_button(
+    ui: &mut egui::Ui,
+    text: &str,
+    fill: Color32,
+    enabled: bool,
+) -> bool {
+    let w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(
+        Vec2::new(w, 34.0),
+        if enabled { Sense::click() } else { Sense::hover() },
+    );
+    let bg = if !enabled {
+        fill.gamma_multiply(0.5)
+    } else if resp.hovered() {
+        fill.gamma_multiply(1.12)
+    } else {
+        fill
+    };
+    ui.painter().rect_filled(rect, Rounding::same(8.0), bg);
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        text,
+        egui::FontId::proportional(12.5),
+        Color32::WHITE,
+    );
+    if enabled && resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    enabled && resp.clicked()
+}
+
+fn clipped_singleline_input(
+    ui: &mut egui::Ui,
+    id: &str,
+    text: &mut String,
+    width: f32,
+    password: bool,
+) {
+    let inner_w = (width - 16.0).max(80.0);
+    egui::Frame::none()
+        .fill(BG_BASE)
+        .stroke(Stroke::new(1.0, BORDER_LIGHT))
+        .rounding(Rounding::same(7.0))
+        .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+        .show(ui, |ui| {
+            ui.set_min_width(inner_w);
+            ui.set_max_width(inner_w);
+            egui::ScrollArea::horizontal()
+                .id_salt(id)
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                .max_width(inner_w)
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(text)
+                            .password(password)
+                            .frame(false)
+                            .clip_text(true)
+                            .desired_width(inner_w),
+                    );
+                });
+        });
+}
+
 pub fn render_auth_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Controller) {
     if !state.auth_open {
         return;
@@ -268,30 +332,11 @@ pub fn render_auth_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Contro
 
         ui.add_space(14.0);
         if is_logged_in {
-            if ui
-                .add_enabled(
-                    !state.auth_loading,
-                    egui::Button::new(RichText::new("Log Out").size(12.5).color(Color32::WHITE))
-                        .fill(ROSE_500)
-                        .stroke(Stroke::NONE)
-                        .rounding(Rounding::same(8.0))
-                        .min_size(Vec2::new(ui.available_width(), 34.0)),
-                )
-                .clicked()
-            {
+            if full_width_button(ui, "Log Out", ROSE_500, !state.auth_loading) {
                 ctrl.clear_credentials(state);
             }
         } else {
-            if ui
-                .add(
-                    egui::Button::new(RichText::new("Open Pixiv Login in Browser").size(13.0).color(Color32::WHITE))
-                        .fill(SKY_500)
-                        .stroke(Stroke::NONE)
-                        .rounding(Rounding::same(8.0))
-                        .min_size(Vec2::new(ui.available_width(), 34.0)),
-                )
-                .clicked()
-            {
+            if full_width_button(ui, "Open Pixiv Login in Browser", SKY_500, true) {
                 ctrl.start_pkce_login();
             }
 
@@ -324,21 +369,14 @@ pub fn render_auth_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Contro
                 );
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    let input_w = ui.available_width() - 88.0;
-                    egui::Frame::none()
-                        .fill(BG_BASE)
-                        .stroke(Stroke::new(1.0, BORDER_LIGHT))
-                        .rounding(Rounding::same(7.0))
-                        .inner_margin(egui::Margin::symmetric(8.0, 6.0))
-                        .show(ui, |ui| {
-                            ui.set_width((input_w - 16.0).max(120.0));
-                            ui.add(
-                                egui::TextEdit::singleline(&mut state.pkce_code_input)
-                                    .frame(false)
-                                    .clip_text(true)
-                                    .desired_width((input_w - 16.0).max(120.0)),
-                            );
-                        });
+                    let input_w = (ui.available_width() - 88.0).max(120.0);
+                    clipped_singleline_input(
+                        ui,
+                        "pkce_code_scroll",
+                        &mut state.pkce_code_input,
+                        input_w,
+                        false,
+                    );
                     if ui
                         .add_enabled(
                             !state.auth_loading,
@@ -359,51 +397,26 @@ pub fn render_auth_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Contro
 
                 ui.add_space(10.0);
                 ui.label(RichText::new("Refresh Token").size(11.0).color(TEXT_MUTED));
-                egui::Frame::none()
-                    .fill(BG_BASE)
-                    .stroke(Stroke::new(1.0, BORDER_LIGHT))
-                    .rounding(Rounding::same(7.0))
-                    .inner_margin(egui::Margin::symmetric(8.0, 6.0))
-                    .show(ui, |ui| {
-                        let w = ui.available_width();
-                        ui.add(
-                            egui::TextEdit::singleline(&mut state.refresh_token_input)
-                                .password(true)
-                                .frame(false)
-                                .clip_text(true)
-                                .desired_width(w),
-                        );
-                    });
+                let full_w = ui.available_width();
+                clipped_singleline_input(
+                    ui,
+                    "refresh_token_scroll",
+                    &mut state.refresh_token_input,
+                    full_w,
+                    true,
+                );
                 ui.add_space(6.0);
                 ui.label(RichText::new("PHPSESSID (optional)").size(11.0).color(TEXT_MUTED));
-                egui::Frame::none()
-                    .fill(BG_BASE)
-                    .stroke(Stroke::new(1.0, BORDER_LIGHT))
-                    .rounding(Rounding::same(7.0))
-                    .inner_margin(egui::Margin::symmetric(8.0, 6.0))
-                    .show(ui, |ui| {
-                        let w = ui.available_width();
-                        ui.add(
-                            egui::TextEdit::singleline(&mut state.phpsessid_input)
-                                .password(true)
-                                .frame(false)
-                                .clip_text(true)
-                                .desired_width(w),
-                        );
-                    });
+                clipped_singleline_input(
+                    ui,
+                    "phpsessid_scroll",
+                    &mut state.phpsessid_input,
+                    full_w,
+                    true,
+                );
 
-                ui.add_space(8.0);
-                if ui
-                    .add_enabled(
-                        !state.auth_loading,
-                        egui::Button::new(RichText::new("Save Credentials").size(12.0).color(Color32::WHITE))
-                            .fill(SKY_500)
-                            .stroke(Stroke::NONE)
-                            .rounding(Rounding::same(7.0))
-                            .min_size(Vec2::new(ui.available_width(), 30.0)),
-                    )
-                    .clicked()
-                {
+                ui.add_space(10.0);
+                if full_width_button(ui, "Save Credentials", SKY_500, !state.auth_loading) {
                     let rt = (!state.refresh_token_input.trim().is_empty())
                         .then(|| state.refresh_token_input.clone());
                     let php = (!state.phpsessid_input.trim().is_empty())
