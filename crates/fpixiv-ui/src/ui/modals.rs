@@ -43,7 +43,7 @@ pub fn render_up_next_queue(
     let box_h = collapsed_h + (expanded_h - collapsed_h) * ease;
 
     let cols_now = if ease < 0.35 { 2 } else { 3 };
-    let visible_limit = if ease < 0.05 { 2 } else { count };
+    let visible_limit = if ease < 0.05 { count.min(2) } else { count };
 
     let area_resp = egui::Area::new(area_id)
         .order(egui::Order::Foreground)
