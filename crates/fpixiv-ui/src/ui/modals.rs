@@ -40,6 +40,7 @@ pub fn render_up_next_queue(
     if collapsed_alpha > 0.01 {
         let cols = count.min(2) as f32;
         let box_w = (cols * 40.0 + (cols - 1.0).max(0.0) * 6.0).max(116.0);
+        let interactive = collapsed_alpha >= 0.5;
         let resp = render_queue_panel(
             ctx,
             area_id.with("collapsed"),
@@ -53,12 +54,12 @@ pub fn render_up_next_queue(
             box_w,
             40.0,
             false,
-            collapsed_alpha >= 0.5,
+            interactive,
             &mut open_idx,
             &mut remove_idx,
             &mut clear_queue,
         );
-        if hover_rect.is_none() {
+        if interactive {
             hover_rect = Some(resp.rect);
             hover_layer = Some(resp.layer_id);
         }
@@ -70,6 +71,7 @@ pub fn render_up_next_queue(
         let box_w = (cols_f * 64.0 + (cols_f - 1.0).max(0.0) * 8.0).max(140.0);
         let rows = ((count as f32 / 3.0).ceil()).clamp(1.0, 2.0);
         let box_h = rows * 64.0 + (rows - 1.0) * 8.0;
+        let interactive = ease >= 0.5;
         let resp = render_queue_panel(
             ctx,
             area_id.with("expanded"),
@@ -83,16 +85,15 @@ pub fn render_up_next_queue(
             box_w,
             box_h,
             count > 6,
-            ease >= 0.5,
+            interactive,
             &mut open_idx,
             &mut remove_idx,
             &mut clear_queue,
         );
-        hover_rect = Some(match hover_rect {
-            Some(r) => r.union(resp.rect),
-            None => resp.rect,
-        });
-        hover_layer = Some(resp.layer_id);
+        if interactive {
+            hover_rect = Some(resp.rect);
+            hover_layer = Some(resp.layer_id);
+        }
     }
 
     if clear_queue {

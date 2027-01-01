@@ -239,7 +239,13 @@ pub fn render_tag_builder(
         if esc_blur {
             resp.surrender_focus();
         }
+        let prev_focused = state.query_focused;
         state.query_focused = resp.has_focus();
+        if state.query_focused && !prev_focused {
+            state.ac_open = false;
+            state.recent_idx = -1;
+            ctx.request_repaint();
+        }
 
         if resp.changed() {
             state.recent_idx = -1;
