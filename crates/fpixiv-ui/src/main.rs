@@ -195,7 +195,7 @@ impl eframe::App for FpixivApp {
             && !self.state.feed_loading
             && !self.state.feed_loading_more
             && self.state.feed_mode != FeedMode::History
-            && self.state.auto_paginate_count < 10
+            && self.state.auto_paginate_count < 25
         {
             self.state.auto_paginate_count += 1;
             self.ctrl.load_more_feed(&mut self.state);
@@ -366,6 +366,7 @@ impl eframe::App for FpixivApp {
                 if self.state.feed_force_refreshing
                     || self.state.feed_loading
                     || self.state.feed_predecoding_until.is_some()
+                    || (self.state.filtered_artworks.is_empty() && self.state.feed_loading_more)
                 {
                     let elapsed = self
                         .state

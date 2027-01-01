@@ -1165,20 +1165,8 @@ impl Controller {
                             if state.sort_mode == fpixiv_core::models::SearchSort::PopularDesc {
                                 // Append newly loaded popular-sorted items below already-visible cards
                                 // so scrolling never shuffles items at the top of the feed.
-                                let ast = parse_query(&state.query_text).ok();
                                 for art in fresh {
-                                    if state.is_blacklisted(&art) {
-                                        continue;
-                                    }
-                                    let passes = match ast {
-                                        Some(ref node) => fpixiv_core::query::evaluate_artwork(
-                                            node,
-                                            &art,
-                                            &state.local_filters,
-                                        ),
-                                        None => true,
-                                    };
-                                    if passes {
+                                    if state.artwork_passes_active_filters(&art) {
                                         state.filtered_artworks.push(art);
                                     }
                                 }

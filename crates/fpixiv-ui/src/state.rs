@@ -502,6 +502,44 @@ impl UiState {
         })
     }
 
+    pub fn artwork_passes_active_filters(&self, art: &Artwork) -> bool {
+        if self.is_blacklisted(art) {
+            return false;
+        }
+        let query_active_for_local = self.feed_mode == FeedMode::Search
+            && !self.query_text.trim().is_empty()
+            && self.query_text.trim() == self.last_submitted_query.trim();
+
+        let has_local_filter = query_active_for_local
+            || self.local_filters.hide_ai
+            || self.local_filters.min_bookmarks.is_some()
+            || !matches!(self.local_filters.page_filter, PageFilter::All)
+            || !matches!(self.local_filters.aspect_ratio, AspectFilter::All)
+            || !matches!(self.local_filters.safety, SafetyFilter::All);
+
+        if !has_local_filter {
+            return true;
+        }
+        let q_for_ast = if query_active_for_local {
+            self.query_text.as_str()
+        } else {
+            ""
+        };
+        if let Ok(ast) = parse_query(q_for_ast) {
+            let effective_ast = if query_active_for_local
+                && !self.local_filters.exact_tag_match
+                && !ast_needs_local_tag_eval(&ast)
+            {
+                fpixiv_core::query::parser::QueryNode::MatchAll
+            } else {
+                ast
+            };
+            evaluate_artwork(&effective_ast, art, &self.local_filters)
+        } else {
+            true
+        }
+    }
+
     pub fn recompute_filtered(&mut self) {
         let mut list: Vec<Artwork> = self
             .raw_artworks
