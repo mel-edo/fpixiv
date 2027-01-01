@@ -887,6 +887,9 @@ impl Controller {
                     state.auth_status = status.clone();
                     state.auth_loading = false;
                     state.auth_error = None;
+                    if status.is_authenticated {
+                        state.auth_open = false;
+                    }
                     if (status.has_refresh_token || status.is_authenticated)
                         && (!was_authed || (state.raw_artworks.is_empty() && !state.feed_loading))
                     {

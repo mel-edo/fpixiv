@@ -7,8 +7,8 @@ use fpixiv_core::query::evaluator::{AspectFilter, PageFilter, SafetyFilter};
 use crate::controller::Controller;
 use crate::state::{FeedMode, RecentSearch, UiState};
 use crate::theme::{
-    BG_BASE, BG_SURFACE, BORDER, BORDER_LIGHT, INDIGO_300, SKY_400, SKY_500, TEXT_MUTED,
-    TEXT_PRIMARY, TEXT_SECONDARY,
+    BG_BASE, BG_SURFACE, BORDER_LIGHT, INDIGO_300, SKY_400, SKY_500, TEXT_MUTED, TEXT_PRIMARY,
+    TEXT_SECONDARY,
 };
 
 pub fn render_tag_builder(
@@ -113,10 +113,10 @@ pub fn render_tag_builder(
         }
     }
 
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
 
-        let input_w = (ui.available_width() - 152.0).max(200.0);
+        let input_w = (ui.available_width() * 0.34).clamp(220.0, 380.0);
         let edit_id = egui::Id::new("main_search_input");
 
         let frame_resp = egui::Frame::none()
@@ -137,8 +137,9 @@ pub fn render_tag_builder(
                     egui::TextEdit::singleline(&mut state.query_text)
                         .id(edit_id)
                         .frame(false)
-                        .desired_width(f32::INFINITY)
-                        .hint_text("Search tags: landscape (cat OR fox) -ai_generated  [/ or Ctrl+K]"),
+                        .clip_text(true)
+                        .desired_width((input_w - 20.0).max(160.0))
+                        .hint_text("Search tags... [/ or Ctrl+K]"),
                 )
             });
 
@@ -174,6 +175,19 @@ pub fn render_tag_builder(
             state.ac_open = false;
         }
 
+        if ui
+            .add(
+                egui::Button::new(RichText::new("Search").size(12.0).color(Color32::WHITE))
+                    .fill(SKY_500)
+                    .rounding(Rounding::same(6.0))
+                    .min_size(Vec2::new(60.0, 28.0)),
+            )
+            .clicked()
+        {
+            submit_search = true;
+            state.ac_open = false;
+        }
+
         if !state.raw_artworks.is_empty()
             && (!state.query_text.trim().is_empty() || state.active_filter_count() > 0)
         {
@@ -189,57 +203,109 @@ pub fn render_tag_builder(
             );
         }
 
-        if ui
-            .add(
-                egui::Button::new(RichText::new("Search").size(12.0).color(Color32::WHITE))
-                    .fill(SKY_500)
-                    .rounding(Rounding::same(6.0))
-                    .min_size(Vec2::new(64.0, 28.0)),
-            )
-            .clicked()
-        {
-            submit_search = true;
-            state.ac_open = false;
-        }
+        // Inline filters right beside the search bar
+        let mut changed = false;
+        changed |= ui
+            .checkbox(&mut state.local_filters.hide_ai, "Hide AI")
+            .changed();
+        changed |= ui
+            .checkbox(&mut state.local_filters.exact_tag_match, "Exact")
+            .changed();
 
-        let f_count = state.active_filter_count();
-        let filter_label = if f_count > 0 {
-            format!("Filters ({f_count})")
-        } else {
-            "Filters".to_owned()
-        };
-        if ui
-            .add(
-                egui::Button::new(
-                    RichText::new(filter_label).size(12.0).color(
-                        if state.filters_open || f_count > 0 {
-                            SKY_400
-                        } else {
-                            TEXT_PRIMARY
-                        },
-                    ),
-                )
-                .fill(BG_SURFACE)
-                .stroke(Stroke::new(
-                    1.0,
-                    if state.filters_open || f_count > 0 {
-                        SKY_500
-                    } else {
-                        BORDER
-                    },
-                ))
-                .rounding(Rounding::same(6.0))
-                .min_size(Vec2::new(68.0, 28.0)),
-            )
-            .clicked()
-        {
-            state.filters_open = !state.filters_open;
+        egui::ComboBox::from_id_salt("safety_filter")
+            .width(84.0)
+            .selected_text(match state.local_filters.safety {
+                SafetyFilter::All => "Safety: All",
+                SafetyFilter::SafeOnly => "Safe Only",
+                SafetyFilter::R18Only => "R-18 Only",
+            })
+            .show_ui(ui, |ui| {
+                changed |= ui
+                    .selectable_value(&mut state.local_filters.safety, SafetyFilter::All, "All")
+                    .changed();
+                changed |= ui
+                    .selectable_value(&mut state.local_filters.safety, SafetyFilter::SafeOnly, "Safe Only")
+                    .changed();
+                changed |= ui
+                    .selectable_value(&mut state.local_filters.safety, SafetyFilter::R18Only, "R-18 Only")
+                    .changed();
+            });
+
+        egui::ComboBox::from_id_salt("aspect_filter")
+            .width(90.0)
+            .selected_text(match state.local_filters.aspect_ratio {
+                AspectFilter::All => "Aspect: All",
+                AspectFilter::Portrait => "Portrait",
+                AspectFilter::Landscape => "Landscape",
+                AspectFilter::Square => "Square",
+            })
+            .show_ui(ui, |ui| {
+                changed |= ui
+                    .selectable_value(&mut state.local_filters.aspect_ratio, AspectFilter::All, "All")
+                    .changed();
+                changed |= ui
+                    .selectable_value(&mut state.local_filters.aspect_ratio, AspectFilter::Portrait, "Portrait")
+                    .changed();
+                changed |= ui
+                    .selectable_value(&mut state.local_filters.aspect_ratio, AspectFilter::Landscape, "Landscape")
+                    .changed();
+                changed |= ui
+                    .selectable_value(&mut state.local_filters.aspect_ratio, AspectFilter::Square, "Square")
+                    .changed();
+            });
+
+        egui::ComboBox::from_id_salt("page_filter")
+            .width(80.0)
+            .selected_text(match state.local_filters.page_filter {
+                PageFilter::All => "Pages: All",
+                PageFilter::SinglePage => "Single",
+                PageFilter::MultiPage => "Multi",
+            })
+            .show_ui(ui, |ui| {
+                changed |= ui
+                    .selectable_value(&mut state.local_filters.page_filter, PageFilter::All, "All")
+                    .changed();
+                changed |= ui
+                    .selectable_value(&mut state.local_filters.page_filter, PageFilter::SinglePage, "Single")
+                    .changed();
+                changed |= ui
+                    .selectable_value(&mut state.local_filters.page_filter, PageFilter::MultiPage, "Multi")
+                    .changed();
+            });
+
+        let mut sort_changed = false;
+        egui::ComboBox::from_id_salt("sort_mode")
+            .width(88.0)
+            .selected_text(match state.sort_mode {
+                SearchSort::DateDesc => "Newest",
+                SearchSort::DateAsc => "Oldest",
+                SearchSort::PopularDesc => "Popular",
+            })
+            .show_ui(ui, |ui| {
+                sort_changed |= ui
+                    .selectable_value(&mut state.sort_mode, SearchSort::DateDesc, "Newest")
+                    .changed();
+                sort_changed |= ui
+                    .selectable_value(&mut state.sort_mode, SearchSort::DateAsc, "Oldest")
+                    .changed();
+                sort_changed |= ui
+                    .selectable_value(&mut state.sort_mode, SearchSort::PopularDesc, "Popular")
+                    .changed();
+            });
+
+        if changed || sort_changed {
+            state.auto_paginate_count = 0;
+            ctrl.save_local_filters(state);
+            state.recompute_filtered();
+            if sort_changed && state.feed_mode == FeedMode::Search {
+                ctrl.load_feed(state, Some(FeedMode::Search), true, false);
+            }
         }
 
         // Autocomplete + Related popup with full-width row highlight and right-aligned English translations
         if ac_visible {
             let popup_pos = anchor_rect.left_bottom() + Vec2::new(0.0, 4.0);
-            let popup_w = anchor_rect.width().clamp(340.0, 500.0);
+            let popup_w = anchor_rect.width().clamp(340.0, 480.0);
             egui::Area::new(egui::Id::new("search_ac_popup"))
                 .order(egui::Order::Foreground)
                 .fixed_pos(popup_pos)
@@ -443,152 +509,6 @@ pub fn render_tag_builder(
             ctrl.save_recent_searches(state);
             ctrl.load_feed(state, Some(FeedMode::Search), true, true);
         }
-    }
-
-    // Collapsible Local Filters Bar (no presets)
-    if state.filters_open {
-        ui.add_space(4.0);
-        egui::Frame::none()
-            .fill(BG_BASE)
-            .stroke(Stroke::new(1.0, BORDER))
-            .rounding(Rounding::same(8.0))
-            .inner_margin(8.0)
-            .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    let mut changed = false;
-                    changed |= ui
-                        .checkbox(&mut state.local_filters.hide_ai, "Hide AI")
-                        .changed();
-                    changed |= ui
-                        .checkbox(&mut state.local_filters.exact_tag_match, "Exact Tag")
-                        .changed();
-
-                    egui::ComboBox::from_id_salt("safety_filter")
-                        .selected_text(format!("Safety: {:?}", state.local_filters.safety))
-                        .show_ui(ui, |ui| {
-                            changed |= ui
-                                .selectable_value(
-                                    &mut state.local_filters.safety,
-                                    SafetyFilter::All,
-                                    "All",
-                                )
-                                .changed();
-                            changed |= ui
-                                .selectable_value(
-                                    &mut state.local_filters.safety,
-                                    SafetyFilter::SafeOnly,
-                                    "Safe Only",
-                                )
-                                .changed();
-                            changed |= ui
-                                .selectable_value(
-                                    &mut state.local_filters.safety,
-                                    SafetyFilter::R18Only,
-                                    "R-18 Only",
-                                )
-                                .changed();
-                        });
-
-                    egui::ComboBox::from_id_salt("aspect_filter")
-                        .selected_text(format!("Aspect: {:?}", state.local_filters.aspect_ratio))
-                        .show_ui(ui, |ui| {
-                            changed |= ui
-                                .selectable_value(
-                                    &mut state.local_filters.aspect_ratio,
-                                    AspectFilter::All,
-                                    "All",
-                                )
-                                .changed();
-                            changed |= ui
-                                .selectable_value(
-                                    &mut state.local_filters.aspect_ratio,
-                                    AspectFilter::Portrait,
-                                    "Portrait",
-                                )
-                                .changed();
-                            changed |= ui
-                                .selectable_value(
-                                    &mut state.local_filters.aspect_ratio,
-                                    AspectFilter::Landscape,
-                                    "Landscape",
-                                )
-                                .changed();
-                            changed |= ui
-                                .selectable_value(
-                                    &mut state.local_filters.aspect_ratio,
-                                    AspectFilter::Square,
-                                    "Square",
-                                )
-                                .changed();
-                        });
-
-                    egui::ComboBox::from_id_salt("page_filter")
-                        .selected_text(format!("Pages: {:?}", state.local_filters.page_filter))
-                        .show_ui(ui, |ui| {
-                            changed |= ui
-                                .selectable_value(
-                                    &mut state.local_filters.page_filter,
-                                    PageFilter::All,
-                                    "All",
-                                )
-                                .changed();
-                            changed |= ui
-                                .selectable_value(
-                                    &mut state.local_filters.page_filter,
-                                    PageFilter::SinglePage,
-                                    "Single",
-                                )
-                                .changed();
-                            changed |= ui
-                                .selectable_value(
-                                    &mut state.local_filters.page_filter,
-                                    PageFilter::MultiPage,
-                                    "Multi",
-                                )
-                                .changed();
-                        });
-
-                    let mut sort_changed = false;
-                    egui::ComboBox::from_id_salt("sort_mode")
-                        .selected_text(match state.sort_mode {
-                            SearchSort::DateDesc => "Sort: Newest",
-                            SearchSort::DateAsc => "Sort: Oldest",
-                            SearchSort::PopularDesc => "Sort: Popular",
-                        })
-                        .show_ui(ui, |ui| {
-                            sort_changed |= ui
-                                .selectable_value(
-                                    &mut state.sort_mode,
-                                    SearchSort::DateDesc,
-                                    "Newest",
-                                )
-                                .changed();
-                            sort_changed |= ui
-                                .selectable_value(
-                                    &mut state.sort_mode,
-                                    SearchSort::DateAsc,
-                                    "Oldest",
-                                )
-                                .changed();
-                            sort_changed |= ui
-                                .selectable_value(
-                                    &mut state.sort_mode,
-                                    SearchSort::PopularDesc,
-                                    "Popular",
-                                )
-                                .changed();
-                        });
-
-                    if changed || sort_changed {
-                        state.auto_paginate_count = 0;
-                        ctrl.save_local_filters(state);
-                        state.recompute_filtered();
-                        if sort_changed && state.feed_mode == FeedMode::Search {
-                            ctrl.load_feed(state, Some(FeedMode::Search), true, false);
-                        }
-                    }
-                });
-            });
     }
 }
 

@@ -1,5 +1,6 @@
 mod controller;
 mod fonts;
+mod single_instance;
 mod state;
 mod svg;
 mod textures;
@@ -53,6 +54,12 @@ impl FpixivApp {
         let core = Arc::new(core);
 
         let (tx, rx) = mpsc::unbounded_channel();
+        single_instance::start_instance_listener(
+            Arc::clone(&core),
+            runtime.handle().clone(),
+            tx.clone(),
+            cc.egui_ctx.clone(),
+        );
         let ctrl = Controller::new(Arc::clone(&core), runtime.handle().clone(), tx);
         let textures = TextureManager::new(Arc::clone(&core.proxy), runtime.handle().clone());
 
@@ -560,6 +567,11 @@ fn render_fpx_brand_loader(
 }
 
 fn main() -> eframe::Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    if single_instance::forward_to_existing_instance(&args) {
+        return Ok(());
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
