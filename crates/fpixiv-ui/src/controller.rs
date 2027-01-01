@@ -244,6 +244,7 @@ impl Controller {
         state.feed_loading = true;
         state.feed_force_refreshing = force_refresh;
         state.feed_load_started = Some(Instant::now());
+        state.feed_loader_progress = 0.10;
         if force_refresh {
             state.raw_artworks.clear();
             state.filtered_artworks.clear();
