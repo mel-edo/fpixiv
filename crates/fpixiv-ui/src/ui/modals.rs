@@ -219,26 +219,31 @@ pub fn render_auth_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Contro
     }
 
     let mut open = state.auth_open;
+    let is_logged_in =
+        state.auth_status.is_authenticated || state.auth_status.has_refresh_token;
+    let modal_id = if is_logged_in {
+        "auth_modal_card_authed"
+    } else if state.auth_advanced_open {
+        "auth_modal_card_adv"
+    } else {
+        "auth_modal_card_login"
+    };
     render_modal_scrim(ctx, "auth_modal_scrim", &mut open);
-    render_modal_shell(ctx, "auth_modal_card", "Pixiv Authentication", 420.0, &mut open, |ui| {
+    render_modal_shell(ctx, modal_id, "Pixiv Account", 400.0, &mut open, |ui| {
         ui.label(
             RichText::new(if state.auth_status.is_authenticated {
                 format!(
-                    "Connected as {} (ID {})",
+                    "Signed in as {} (ID {})",
                     state.auth_status.user_name.as_deref().unwrap_or("Pixiv"),
                     state.auth_status.user_id.unwrap_or(0)
                 )
             } else if state.auth_status.has_refresh_token {
-                "OAuth refresh token saved in keyring.".to_owned()
+                "Signed in (OAuth refresh token saved in keyring).".to_owned()
             } else {
-                "Not signed in.".to_owned()
+                "Sign in with your Pixiv account to start browsing.".to_owned()
             })
             .size(12.5)
-            .color(if state.auth_status.is_authenticated {
-                EMERALD_400
-            } else {
-                TEXT_SECONDARY
-            }),
+            .color(if is_logged_in { EMERALD_400 } else { TEXT_SECONDARY }),
         );
 
         if let Some(ref err) = state.auth_error {
@@ -254,131 +259,148 @@ pub fn render_auth_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Contro
         }
 
         ui.add_space(14.0);
-        ui.label(RichText::new("BROWSER PKCE LOGIN").size(11.0).color(TEXT_SECONDARY));
-        ui.add_space(6.0);
-        if ui
-            .add(
-                egui::Button::new(RichText::new("Open Pixiv Login in Browser").size(12.5).color(Color32::WHITE))
-                    .fill(SKY_500)
-                    .stroke(Stroke::NONE)
-                    .rounding(Rounding::same(8.0))
-                    .min_size(Vec2::new(ui.available_width(), 32.0)),
-            )
-            .clicked()
-        {
-            ctrl.start_pkce_login();
-        }
-
-        ui.add_space(8.0);
-        ui.label(
-            RichText::new("Paste redirect URL (pixiv://account/login?code=...) or raw code:")
-                .size(11.0)
-                .color(TEXT_MUTED),
-        );
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            let input_w = ui.available_width() - 88.0;
-            egui::Frame::none()
-                .fill(BG_BASE)
-                .stroke(Stroke::new(1.0, BORDER_LIGHT))
-                .rounding(Rounding::same(7.0))
-                .inner_margin(egui::Margin::symmetric(8.0, 6.0))
-                .show(ui, |ui| {
-                    ui.set_width((input_w - 16.0).max(120.0));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut state.pkce_code_input)
-                            .frame(false)
-                            .desired_width(f32::INFINITY),
-                    );
-                });
+        if is_logged_in {
             if ui
                 .add_enabled(
                     !state.auth_loading,
-                    egui::Button::new(RichText::new("Complete").size(12.0).color(Color32::WHITE))
-                        .fill(SKY_500)
+                    egui::Button::new(RichText::new("Log Out").size(12.5).color(Color32::WHITE))
+                        .fill(ROSE_500)
                         .stroke(Stroke::NONE)
-                        .rounding(Rounding::same(7.0))
-                        .min_size(Vec2::new(80.0, 28.0)),
-                )
-                .clicked()
-                && !state.pkce_code_input.trim().is_empty()
-            {
-                let code = state.pkce_code_input.clone();
-                state.pkce_code_input.clear();
-                ctrl.complete_pkce_login(state, code);
-            }
-        });
-
-        ui.add_space(14.0);
-        ui.separator();
-        ui.add_space(10.0);
-        ui.label(RichText::new("MANUAL TOKEN ENTRY").size(11.0).color(TEXT_SECONDARY));
-        ui.add_space(6.0);
-        ui.label(RichText::new("Refresh Token").size(11.0).color(TEXT_MUTED));
-        egui::Frame::none()
-            .fill(BG_BASE)
-            .stroke(Stroke::new(1.0, BORDER_LIGHT))
-            .rounding(Rounding::same(7.0))
-            .inner_margin(egui::Margin::symmetric(8.0, 6.0))
-            .show(ui, |ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut state.refresh_token_input)
-                        .password(true)
-                        .frame(false)
-                        .desired_width(f32::INFINITY),
-                );
-            });
-        ui.add_space(6.0);
-        ui.label(RichText::new("PHPSESSID (optional)").size(11.0).color(TEXT_MUTED));
-        egui::Frame::none()
-            .fill(BG_BASE)
-            .stroke(Stroke::new(1.0, BORDER_LIGHT))
-            .rounding(Rounding::same(7.0))
-            .inner_margin(egui::Margin::symmetric(8.0, 6.0))
-            .show(ui, |ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut state.phpsessid_input)
-                        .password(true)
-                        .frame(false)
-                        .desired_width(f32::INFINITY),
-                );
-            });
-
-        ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(
-                    !state.auth_loading,
-                    egui::Button::new(RichText::new("Save Credentials").size(12.0).color(Color32::WHITE))
-                        .fill(SKY_500)
-                        .stroke(Stroke::NONE)
-                        .rounding(Rounding::same(7.0))
-                        .min_size(Vec2::new(120.0, 30.0)),
-                )
-                .clicked()
-            {
-                let rt = (!state.refresh_token_input.trim().is_empty())
-                    .then(|| state.refresh_token_input.clone());
-                let php = (!state.phpsessid_input.trim().is_empty())
-                    .then(|| state.phpsessid_input.clone());
-                state.refresh_token_input.clear();
-                state.phpsessid_input.clear();
-                ctrl.save_credentials(state, rt, php);
-            }
-            if ui
-                .add_enabled(
-                    !state.auth_loading,
-                    egui::Button::new(RichText::new("Clear Credentials").size(12.0).color(TEXT_SECONDARY))
-                        .fill(BG_BASE)
-                        .stroke(Stroke::new(1.0, BORDER_LIGHT))
-                        .rounding(Rounding::same(7.0))
-                        .min_size(Vec2::new(120.0, 30.0)),
+                        .rounding(Rounding::same(8.0))
+                        .min_size(Vec2::new(ui.available_width(), 34.0)),
                 )
                 .clicked()
             {
                 ctrl.clear_credentials(state);
             }
-        });
+        } else {
+            if ui
+                .add(
+                    egui::Button::new(RichText::new("Open Pixiv Login in Browser").size(13.0).color(Color32::WHITE))
+                        .fill(SKY_500)
+                        .stroke(Stroke::NONE)
+                        .rounding(Rounding::same(8.0))
+                        .min_size(Vec2::new(ui.available_width(), 34.0)),
+                )
+                .clicked()
+            {
+                ctrl.start_pkce_login();
+            }
+
+            ui.add_space(12.0);
+            ui.separator();
+            ui.add_space(6.0);
+
+            let adv_label = if state.auth_advanced_open {
+                "Advanced (Manual Code / Token)  v"
+            } else {
+                "Advanced (Manual Code / Token)  >"
+            };
+            if ui
+                .add(
+                    egui::Button::new(RichText::new(adv_label).size(12.0).color(TEXT_SECONDARY))
+                        .fill(Color32::TRANSPARENT)
+                        .stroke(Stroke::NONE),
+                )
+                .clicked()
+            {
+                state.auth_advanced_open = !state.auth_advanced_open;
+            }
+
+            if state.auth_advanced_open {
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new("Paste redirect URL (pixiv://account/login?code=...) or raw code:")
+                        .size(11.0)
+                        .color(TEXT_MUTED),
+                );
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    let input_w = ui.available_width() - 88.0;
+                    egui::Frame::none()
+                        .fill(BG_BASE)
+                        .stroke(Stroke::new(1.0, BORDER_LIGHT))
+                        .rounding(Rounding::same(7.0))
+                        .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+                        .show(ui, |ui| {
+                            ui.set_width((input_w - 16.0).max(120.0));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut state.pkce_code_input)
+                                    .frame(false)
+                                    .desired_width(f32::INFINITY),
+                            );
+                        });
+                    if ui
+                        .add_enabled(
+                            !state.auth_loading,
+                            egui::Button::new(RichText::new("Complete").size(12.0).color(Color32::WHITE))
+                                .fill(SKY_500)
+                                .stroke(Stroke::NONE)
+                                .rounding(Rounding::same(7.0))
+                                .min_size(Vec2::new(80.0, 28.0)),
+                        )
+                        .clicked()
+                        && !state.pkce_code_input.trim().is_empty()
+                    {
+                        let code = state.pkce_code_input.clone();
+                        state.pkce_code_input.clear();
+                        ctrl.complete_pkce_login(state, code);
+                    }
+                });
+
+                ui.add_space(10.0);
+                ui.label(RichText::new("Refresh Token").size(11.0).color(TEXT_MUTED));
+                egui::Frame::none()
+                    .fill(BG_BASE)
+                    .stroke(Stroke::new(1.0, BORDER_LIGHT))
+                    .rounding(Rounding::same(7.0))
+                    .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut state.refresh_token_input)
+                                .password(true)
+                                .frame(false)
+                                .desired_width(f32::INFINITY),
+                        );
+                    });
+                ui.add_space(6.0);
+                ui.label(RichText::new("PHPSESSID (optional)").size(11.0).color(TEXT_MUTED));
+                egui::Frame::none()
+                    .fill(BG_BASE)
+                    .stroke(Stroke::new(1.0, BORDER_LIGHT))
+                    .rounding(Rounding::same(7.0))
+                    .inner_margin(egui::Margin::symmetric(8.0, 6.0))
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut state.phpsessid_input)
+                                .password(true)
+                                .frame(false)
+                                .desired_width(f32::INFINITY),
+                        );
+                    });
+
+                ui.add_space(8.0);
+                if ui
+                    .add_enabled(
+                        !state.auth_loading,
+                        egui::Button::new(RichText::new("Save Credentials").size(12.0).color(Color32::WHITE))
+                            .fill(SKY_500)
+                            .stroke(Stroke::NONE)
+                            .rounding(Rounding::same(7.0))
+                            .min_size(Vec2::new(ui.available_width(), 30.0)),
+                    )
+                    .clicked()
+                {
+                    let rt = (!state.refresh_token_input.trim().is_empty())
+                        .then(|| state.refresh_token_input.clone());
+                    let php = (!state.phpsessid_input.trim().is_empty())
+                        .then(|| state.phpsessid_input.clone());
+                    state.refresh_token_input.clear();
+                    state.phpsessid_input.clear();
+                    ctrl.save_credentials(state, rt, php);
+                }
+            }
+        }
     });
 
     state.auth_open = open;
@@ -391,8 +413,13 @@ pub fn render_settings_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Co
 
     let mut open = state.settings_open;
     let mut close_requested = false;
+    let settings_id = if state.settings_nerd_open {
+        "settings_modal_card_nerd"
+    } else {
+        "settings_modal_card"
+    };
     render_modal_scrim(ctx, "settings_modal_scrim", &mut open);
-    render_modal_shell(ctx, "settings_modal_card", "Settings", 410.0, &mut open, |ui| {
+    render_modal_shell(ctx, settings_id, "Settings", 410.0, &mut open, |ui| {
         // Interface Zoom
         ui.horizontal(|ui| {
             ui.label(RichText::new("INTERFACE ZOOM").size(11.0).color(TEXT_SECONDARY));

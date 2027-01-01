@@ -200,9 +200,10 @@ impl eframe::App for FpixivApp {
                         });
                 }
 
-                // Pending Home Refresh Banner
+                // Pending Home Refresh Banner (only when viewer is closed)
                 if self.state.feed_mode == FeedMode::Recommended
                     && self.state.pending_home_feed.is_some()
+                    && self.state.viewer.active_artwork.is_none()
                 {
                     egui::Area::new(egui::Id::new("pending_home_pill"))
                         .order(egui::Order::Foreground)
@@ -244,10 +245,13 @@ impl eframe::App for FpixivApp {
                 if self.state.feed_force_refreshing
                     || (self.state.feed_loading && self.state.filtered_artworks.is_empty())
                 {
-                    let elapsed = self.state.boot_started.elapsed().as_secs_f32();
-                    let cycle = elapsed % 2.0;
-                    let expand_t = ((cycle - 0.34) / 0.45).clamp(0.0, 1.0);
-                    let pct = (((elapsed * 0.65) % 0.85) + 0.12).min(0.95);
+                    let elapsed = self
+                        .state
+                        .feed_load_started
+                        .map(|t| t.elapsed().as_secs_f32())
+                        .unwrap_or(0.0);
+                    let expand_t = ((elapsed - 0.34) / 0.45).clamp(0.0, 1.0);
+                    let pct = (1.0 - 0.88 * (-elapsed * 1.4).exp()).clamp(0.12, 0.92);
                     ui.centered_and_justified(|ui| {
                         let center = ui.max_rect().center();
                         render_fpx_brand_loader(ui, center, expand_t, pct, 1.0);
@@ -286,6 +290,11 @@ impl eframe::App for FpixivApp {
                     });
                 } else {
                     let artworks = self.state.filtered_artworks.clone();
+                    let grid_alpha = if self.state.feed_loading {
+                        0.28
+                    } else {
+                        self.state.crossfade_alpha
+                    };
                     if let Some(act) = render_masonry_grid(
                         ui,
                         ctx,
@@ -293,12 +302,27 @@ impl eframe::App for FpixivApp {
                         self.state.ui_zoom,
                         250.0,
                         self.state.feed_loading_more,
-                        self.state.crossfade_alpha,
+                        grid_alpha,
                         &mut self.textures,
                         &self.ctrl,
                         &mut self.main_grid,
                     ) {
-                        handle_grid_action(act, &mut self.state, &self.ctrl);
+                        if !self.state.feed_loading {
+                            handle_grid_action(act, &mut self.state, &self.ctrl);
+                        }
+                    }
+
+                    if self.state.feed_loading {
+                        let elapsed = self
+                            .state
+                            .feed_load_started
+                            .map(|t| t.elapsed().as_secs_f32())
+                            .unwrap_or(0.0);
+                        let expand_t = ((elapsed - 0.34) / 0.45).clamp(0.0, 1.0);
+                        let pct = (1.0 - 0.88 * (-elapsed * 1.4).exp()).clamp(0.12, 0.92);
+                        let center = ui.max_rect().center();
+                        render_fpx_brand_loader(ui, center, expand_t, pct, 1.0);
+                        ctx.request_repaint();
                     }
                 }
             });

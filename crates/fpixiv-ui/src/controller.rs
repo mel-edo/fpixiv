@@ -227,6 +227,7 @@ impl Controller {
         state.auto_paginate_count = 0;
         state.feed_loading = true;
         state.feed_force_refreshing = force_refresh;
+        state.feed_load_started = Some(Instant::now());
         if force_refresh {
             state.raw_artworks.clear();
             state.filtered_artworks.clear();

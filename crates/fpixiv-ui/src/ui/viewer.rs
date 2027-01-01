@@ -159,7 +159,20 @@ pub fn render_viewer(
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui
-                                .button(if state.viewer.show_metadata { "Info ✓" } else { "Info" })
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new("Info").size(12.0).color(if state.viewer.show_metadata {
+                                            SKY_400
+                                        } else {
+                                            TEXT_PRIMARY
+                                        }),
+                                    )
+                                    .fill(BG_SURFACE)
+                                    .stroke(Stroke::new(
+                                        1.0,
+                                        if state.viewer.show_metadata { SKY_500 } else { BORDER_LIGHT },
+                                    )),
+                                )
                                 .clicked()
                             {
                                 state.viewer.show_metadata = !state.viewer.show_metadata;
@@ -257,22 +270,22 @@ pub fn render_viewer(
                     });
                 });
 
-            // Body: Stage + Metadata Sidebar + Comments Drawer
-            ui.horizontal_top(|ui| {
-                let mut stage_w = ui.available_width();
-                if state.viewer.show_metadata {
-                    stage_w -= 280.0;
-                }
-                if state.viewer.show_comments {
-                    stage_w -= 300.0;
-                }
-                stage_w = stage_w.max(300.0);
-                let body_h = ui.available_height();
+            // Body: explicit non-overlapping rects so Related Artworks stays strictly below the stage
+            // and Info / Comments sidebars are never pushed off-screen.
+            let body_rect = ui.available_rect_before_wrap();
+            let mut stage_w = body_rect.width();
+            let meta_w = if state.viewer.show_metadata { 280.0 } else { 0.0 };
+            let comments_w = if state.viewer.show_comments { 300.0 } else { 0.0 };
+            stage_w = (stage_w - meta_w - comments_w).max(300.0);
+            let body_h = body_rect.height().max(200.0);
 
-                // Main Scrollable Stage + Inline Related Artworks
-                ui.allocate_ui(Vec2::new(stage_w, body_h), |ui| {
-                    ui.set_min_width(stage_w);
-                    ui.set_max_width(stage_w);
+            let stage_outer_rect = Rect::from_min_size(body_rect.min, Vec2::new(stage_w, body_h));
+            ui.allocate_new_ui(
+                egui::UiBuilder::new()
+                    .max_rect(stage_outer_rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+                |ui| {
+                    ui.set_clip_rect(stage_outer_rect);
                     egui::ScrollArea::vertical()
                         .id_salt(("viewer_scroll", art.id))
                         .max_height(body_h)
@@ -284,7 +297,10 @@ pub fn render_viewer(
                             } else {
                                 (body_h - 90.0).max(320.0)
                             };
-                            let stage_rect = ui.allocate_exact_size(Vec2::new(stage_w, stage_h), Sense::click_and_drag());
+                            let stage_rect = ui.allocate_exact_size(
+                                Vec2::new(stage_w, stage_h),
+                                Sense::click_and_drag(),
+                            );
 
                             if state.viewer.view_mode == ViewMode::Single {
                                 render_single_or_hstrip_stage(
@@ -303,8 +319,10 @@ pub fn render_viewer(
                                     let ratio = art.width.max(1) as f32 / art.height.max(1) as f32;
                                     let max_w = (stage_w - 48.0).min(880.0);
                                     let h = (max_w / ratio).min(body_h * 1.4);
-                                    let (r, _) = ui.allocate_exact_size(Vec2::new(stage_w, h), Sense::hover());
-                                    let box_rect = Rect::from_center_size(r.center(), Vec2::new(max_w, h));
+                                    let (r, _) =
+                                        ui.allocate_exact_size(Vec2::new(stage_w, h), Sense::hover());
+                                    let box_rect =
+                                        Rect::from_center_size(r.center(), Vec2::new(max_w, h));
                                     draw_progressive_image(
                                         ui.painter(),
                                         ctx,
@@ -340,16 +358,10 @@ pub fn render_viewer(
                                 .as_ref()
                                 .map(|r| r.items.clone())
                                 .unwrap_or_default();
-                            let rel_loading = state
-                                .viewer
-                                .related
-                                .as_ref()
-                                .is_some_and(|r| r.loading);
-                            let rel_exhausted = state
-                                .viewer
-                                .related
-                                .as_ref()
-                                .is_some_and(|r| r.exhausted);
+                            let rel_loading =
+                                state.viewer.related.as_ref().is_some_and(|r| r.loading);
+                            let rel_exhausted =
+                                state.viewer.related.as_ref().is_some_and(|r| r.exhausted);
 
                             if !rel_items.is_empty() {
                                 if let Some(act) = render_masonry_grid_inline(
@@ -381,27 +393,58 @@ pub fn render_viewer(
                                 }
                             } else if rel_loading {
                                 ui.centered_and_justified(|ui| {
-                                    ui.label(RichText::new("Loading related artworks...").color(TEXT_SECONDARY));
+                                    ui.label(
+                                        RichText::new("Loading related artworks...")
+                                            .color(TEXT_SECONDARY),
+                                    );
                                 });
                             }
                             if rel_exhausted {
                                 ui.centered_and_justified(|ui| {
-                                    ui.label(RichText::new("End of related artworks").size(12.0).color(TEXT_MUTED));
+                                    ui.label(
+                                        RichText::new("End of related artworks")
+                                            .size(12.0)
+                                            .color(TEXT_MUTED),
+                                    );
                                 });
                             }
                         });
-                });
+                },
+            );
 
-                // Metadata Sidebar
-                if state.viewer.show_metadata {
-                    render_metadata_sidebar(ui, state, ctrl, &art, body_h);
-                }
+            let mut side_x = body_rect.min.x + stage_w;
+            if state.viewer.show_metadata {
+                let meta_rect = Rect::from_min_size(
+                    Pos2::new(side_x, body_rect.min.y),
+                    Vec2::new(meta_w, body_h),
+                );
+                ui.allocate_new_ui(
+                    egui::UiBuilder::new()
+                        .max_rect(meta_rect)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                    |ui| {
+                        ui.set_clip_rect(meta_rect);
+                        render_metadata_sidebar(ui, state, ctrl, &art, body_h);
+                    },
+                );
+                side_x += meta_w;
+            }
 
-                // Comments Drawer
-                if state.viewer.show_comments {
-                    render_comments_drawer(ui, state, ctrl, body_h);
-                }
-            });
+            if state.viewer.show_comments {
+                let comm_rect = Rect::from_min_size(
+                    Pos2::new(side_x, body_rect.min.y),
+                    Vec2::new(comments_w, body_h),
+                );
+                ui.allocate_new_ui(
+                    egui::UiBuilder::new()
+                        .max_rect(comm_rect)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                    |ui| {
+                        ui.set_clip_rect(comm_rect);
+                        render_comments_drawer(ui, state, ctrl, body_h);
+                    },
+                );
+            }
 
             // Save Toast
             if let Some((ref title, ref folder, is_err, started)) = state.viewer.toast.clone() {
@@ -540,8 +583,8 @@ fn render_single_or_hstrip_stage(
     ui.painter().circle(
         prev_center,
         19.0,
-        Color32::from_rgba_unmultiplied(12, 12, 12, if prev_resp.hovered() { 225 } else { 170 }),
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 38)),
+        Color32::from_rgba_unmultiplied(12, 12, 12, if prev_resp.hovered() { 230 } else { 185 }),
+        Stroke::new(1.0, BORDER),
     );
     paint_chevron_left(ui.painter(), prev_center, 6.0, Color32::WHITE);
     if prev_resp.hovered() {
@@ -557,8 +600,8 @@ fn render_single_or_hstrip_stage(
     ui.painter().circle(
         next_center,
         19.0,
-        Color32::from_rgba_unmultiplied(12, 12, 12, if next_resp.hovered() { 225 } else { 170 }),
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 38)),
+        Color32::from_rgba_unmultiplied(12, 12, 12, if next_resp.hovered() { 230 } else { 185 }),
+        Stroke::new(1.0, BORDER),
     );
     paint_chevron_right(ui.painter(), next_center, 6.0, Color32::WHITE);
     if next_resp.hovered() {
@@ -586,7 +629,7 @@ fn render_single_or_hstrip_stage(
         heart_center,
         19.0,
         heart_bg,
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 42)),
+        Stroke::new(1.0, BORDER),
     );
     paint_heart(ui.painter(), heart_center, 7.2, art.is_bookmarked, Color32::WHITE);
     if heart_resp.hovered() {
@@ -611,7 +654,7 @@ fn render_single_or_hstrip_stage(
         } else {
             Color32::from_rgba_unmultiplied(12, 12, 12, 185)
         },
-        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 42)),
+        Stroke::new(1.0, BORDER),
     );
     paint_download(ui.painter(), dl_center, Color32::WHITE);
     if dl_resp.hovered() {
@@ -634,7 +677,7 @@ fn render_single_or_hstrip_stage(
             } else {
                 Color32::from_rgba_unmultiplied(12, 12, 12, 185)
             },
-            Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 42)),
+            Stroke::new(1.0, BORDER),
         );
         paint_download_all(ui.painter(), dl_all_center, Color32::WHITE);
         if dl_all_resp.hovered() {
