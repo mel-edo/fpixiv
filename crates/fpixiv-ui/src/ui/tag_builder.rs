@@ -320,10 +320,11 @@ pub fn render_tag_builder(
 
         // Autocomplete + Related popup matching the exact width of the search bar
         if ac_visible {
-            let popup_pos = anchor_rect.left_bottom() + Vec2::new(0.0, 4.0);
+            let popup_pos = Pos2::new(anchor_rect.min.x, anchor_rect.max.y + 6.0);
             let popup_w = (anchor_rect.width() - 12.0).max(220.0);
             egui::Area::new(egui::Id::new("search_ac_popup"))
                 .order(egui::Order::Foreground)
+                .constrain(false)
                 .fixed_pos(popup_pos)
                 .show(ctx, |ui| {
                     egui::Frame::none()
@@ -396,10 +397,11 @@ pub fn render_tag_builder(
                         });
                 });
         } else if recent_visible {
-            let popup_pos = anchor_rect.left_bottom() + Vec2::new(0.0, 4.0);
+            let popup_pos = Pos2::new(anchor_rect.min.x, anchor_rect.max.y + 6.0);
             let popup_w = (anchor_rect.width() - 12.0).max(220.0);
             egui::Area::new(egui::Id::new("recent_searches_popup"))
                 .order(egui::Order::Foreground)
+                .constrain(false)
                 .fixed_pos(popup_pos)
                 .show(ctx, |ui| {
                     egui::Frame::none()

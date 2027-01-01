@@ -216,7 +216,7 @@ pub fn render_up_next_queue(
     }
 }
 
-fn render_modal_scrim(ctx: &egui::Context, id: &str, open: &mut bool) {
+fn render_modal_scrim(ctx: &egui::Context, id: &str, open: &mut bool, allow_escape: bool) {
     let screen = ctx.screen_rect();
     egui::Area::new(egui::Id::new(id))
         .order(egui::Order::Middle)
@@ -228,7 +228,7 @@ fn render_modal_scrim(ctx: &egui::Context, id: &str, open: &mut bool) {
                 Rounding::ZERO,
                 Color32::from_rgba_unmultiplied(0, 0, 0, 200),
             );
-            if resp.clicked() || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if resp.clicked() || (allow_escape && ctx.input(|i| i.key_pressed(egui::Key::Escape))) {
                 *open = false;
             }
         });
@@ -424,7 +424,7 @@ pub fn render_auth_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Contro
     } else {
         210.0
     };
-    render_modal_scrim(ctx, "auth_modal_scrim", &mut open);
+    render_modal_scrim(ctx, "auth_modal_scrim", &mut open, true);
     render_modal_shell(ctx, "auth_modal_card", "Pixiv Account", 400.0, approx_h, &mut open, |ui| {
         ui.label(
             RichText::new(if state.auth_status.is_authenticated {
@@ -564,7 +564,9 @@ pub fn render_settings_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Co
     let mut open = state.settings_open;
     let mut close_requested = false;
     let approx_h = if state.settings_nerd_open { 520.0 } else { 300.0 };
-    render_modal_scrim(ctx, "settings_modal_scrim", &mut open);
+    let bl_popup_open =
+        state.bl_open && (!state.bl_suggestions.is_empty() || !state.bl_related.is_empty());
+    render_modal_scrim(ctx, "settings_modal_scrim", &mut open, !bl_popup_open);
     render_modal_shell(ctx, "settings_modal_card", "Settings", 410.0, approx_h, &mut open, |ui| {
         // Interface Zoom
         ui.horizontal(|ui| {
@@ -722,10 +724,11 @@ pub fn render_settings_modal(ctx: &egui::Context, state: &mut UiState, ctrl: &Co
             && bl_anchor_rect != Rect::NOTHING
             && (!state.bl_suggestions.is_empty() || !state.bl_related.is_empty())
         {
-            let popup_pos = bl_anchor_rect.left_bottom() + Vec2::new(0.0, 4.0);
+            let popup_pos = Pos2::new(bl_anchor_rect.min.x, bl_anchor_rect.max.y + 6.0);
             let popup_w = (bl_anchor_rect.width() - 12.0).max(200.0);
             egui::Area::new(egui::Id::new("blacklist_ac_popup"))
                 .order(egui::Order::Tooltip)
+                .constrain(false)
                 .fixed_pos(popup_pos)
                 .show(ctx, |ui| {
                     egui::Frame::none()
